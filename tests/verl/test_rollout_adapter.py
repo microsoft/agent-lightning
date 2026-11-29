@@ -908,29 +908,69 @@ def _stub_image_loading(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rollout_adapter_module, "_load_pil_image", lambda url: object())
 
 
-@pytest.mark.parametrize("max_pixels", [12544, 50176])
-def test_transition_preserves_request_image_resolution(tmp_path: Path, max_pixels: int) -> None:
-    from PIL import Image
+@pytest.fixture(params=["hf_processor", "auto_processor"])
+def local_qwen2_vl_processor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Any:
+    from tokenizers import Tokenizer, models
+    from transformers import AutoProcessor, PreTrainedTokenizerFast, Qwen2VLConfig, Qwen2VLProcessor
     from transformers.models.qwen2_vl.image_processing_pil_qwen2_vl import Qwen2VLImageProcessorPil
+    from transformers.models.qwen2_vl.video_processing_qwen2_vl import Qwen2VLVideoProcessor
+    from verl.utils import hf_processor
 
-    class ImageOnlyQwen2VLProcessor:
-        # Exercise real HF image processing and VERL mRoPE on CPU without model
-        # weights or the optional torchvision dependency of the video processor.
-        def __init__(self) -> None:
-            self.image_processor = Qwen2VLImageProcessorPil()
-            self.tokenizer = SimpleNamespace(
-                convert_tokens_to_ids={"<|vision_start|>": 2, "<|image_pad|>": 3, "<|video_pad|>": 5}.__getitem__
-            )
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
+    vocab = {
+        "<pad>": 0,
+        "[UNK]": 1,
+        "<|vision_start|>": 2,
+        "<|image_pad|>": 3,
+        "<|vision_end|>": 4,
+        "<|video_pad|>": 5,
+        "answer": 6,
+        "dummy": 7,
+    }
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=Tokenizer(models.WordLevel(vocab, unk_token="[UNK]")),
+        unk_token="[UNK]",
+        pad_token="<pad>",
+        additional_special_tokens=["<|vision_start|>", "<|image_pad|>", "<|vision_end|>", "<|video_pad|>"],
+    )
+    processor = Qwen2VLProcessor(
+        image_processor=Qwen2VLImageProcessorPil(),
+        tokenizer=tokenizer,
+        video_processor=Qwen2VLVideoProcessor(),
+    )
+    processor_path = tmp_path / "processor"
+    processor.save_pretrained(processor_path)
+    Qwen2VLConfig(image_token_id=3, video_token_id=5, vision_start_token_id=2).save_pretrained(processor_path)
 
-        def __call__(self, text: object, images: list, return_tensors: str, **kwargs: Any) -> Any:
-            return self.image_processor(images=images, return_tensors=return_tensors, **kwargs)
+    # Exercise both entrypoint loaders, including HF keyword routing and real
+    # tokenization, without downloading a tokenizer, config, or model weights.
+    loader = hf_processor if request.param == "hf_processor" else AutoProcessor.from_pretrained
+    loaded = loader(str(processor_path), local_files_only=True, use_fast=True)
+    assert isinstance(loaded, Qwen2VLProcessor)
+    return loaded
 
-    processor = ImageOnlyQwen2VLProcessor()
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({"min_pixels": 3136, "max_pixels": 12544}, id="max-pixels-12544"),
+        pytest.param({"min_pixels": 3136, "max_pixels": 50176}, id="max-pixels-50176"),
+        pytest.param({"min_pixels": 200704, "max_pixels": 1003520}, id="min-pixels-200704"),
+    ],
+)
+def test_transition_preserves_request_image_resolution(
+    tmp_path: Path, local_qwen2_vl_processor: Any, kwargs: dict[str, Any]
+) -> None:
+    from PIL import Image
+
+    processor = local_qwen2_vl_processor
     image = Image.new("RGB", (560, 280), "red")
     image_path = tmp_path / "image.png"
     image.save(image_path)
-    kwargs: dict[str, Any] = {"min_pixels": 3136, "max_pixels": max_pixels}
     # One turn overrides the resolution; the next uses defaults on the same image.
+    # Direct image processing is only the oracle: the adapter must route the
+    # same kwargs through the full processor's __call__ to reproduce these tensors.
     expected_inputs = [
         processor.image_processor(images=[image], return_tensors="pt", **kwargs),
         processor.image_processor(images=[image], return_tensors="pt"),
@@ -953,15 +993,15 @@ def test_transition_preserves_request_image_resolution(tmp_path: Path, max_pixel
     triplets.append(_image_triplet([1], [6]))
     rollout = _transition_rollout(triplets)
 
-    batch, _ = _transition_adapter(processor, max_prompt_length=256).get_train_data_batch([rollout], global_steps=1)
+    batch, _ = _transition_adapter(processor, max_prompt_length=512).get_train_data_batch([rollout], global_steps=1)
 
     assert batch.batch["is_drop_mask"].tolist() == [False, False, False]
     for actual, expected in zip(batch.non_tensor_batch["multi_modal_inputs"][:2], expected_inputs, strict=True):
         torch.testing.assert_close(actual["image_grid_thw"], expected["image_grid_thw"], rtol=0, atol=0)
         torch.testing.assert_close(actual["pixel_values"], expected["pixel_values"], rtol=0, atol=0)
     assert batch.non_tensor_batch["multi_modal_inputs"][2] is None
-    assert batch.batch["position_ids"].shape == (3, 4, 260)
-    assert batch.batch["attention_mask"][:, 256:].sum(dim=-1).tolist() == [1, 1, 1]
+    assert batch.batch["position_ids"].shape == (3, 4, 516)
+    assert batch.batch["attention_mask"][:, 512:].sum(dim=-1).tolist() == [1, 1, 1]
     assert batch.batch["responses"].tolist() == [[6, 0, 0, 0]] * 3
     assert batch.batch["token_level_scores"].sum(dim=-1).tolist() == [1.0, 1.0, 1.0]
 
