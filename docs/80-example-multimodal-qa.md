@@ -49,6 +49,14 @@ Multimodal training requires `agentlightning.trace_aggregator.level: transition`
 - At each training step the batch carries `multi_modal_inputs` in `non_tensor_batch` and `position_ids` with `dim() == 3` (mrope). To see the vision tensors reach the model forward, log `model_inputs` keys in verl's `prepare_model_inputs` — `pixel_values` and `image_grid_thw` should be present.
 - Without the multimodal data path (or with images silently dropped), training still runs but the warning `rollout traces contain images but RolloutAdapter has no processor` appears and the vision signal never reaches the training forward.
 
+## Multi-agent workflows and video
+
+Your rollout harness can coordinate several agents, such as one that describes sampled frames and one that answers a question. Point the roles whose calls should contribute to training at the same rollout-specific `AGL_OPENAI_BASE_URL`. The Gateway records their model calls under the same rollout. With [transition aggregation](20-trainer-configuration.md#transition-mode), each retained call becomes a training row that shares the rollout's final reward.
+
+A VERL run updates a single policy configured by `actor_rollout_ref.model.path`, even when several roles call it. The [Gateway](25-api-gateway-configuration.md#proxy-settings) routes those calls to its configured model. If a helper uses a fixed model, call that model's inference endpoint directly and pass its output to the trainable roles as context.
+
+This example uses one synthetic image per question. The built-in training adapter's visual input path is limited to images. To use it with video data, sample frames in your harness and send them as separate `image_url` content parts to a model that accepts multiple images. Keep `transition` aggregation for image-bearing requests.
+
 ## Troubleshooting
 
 - **`AssertionError: Expected a cached item for mm_hash=...`, or rollouts hanging after a sleep/wake cycle**: on vLLM < 0.22.0 the prefix cache can desync from the multimodal receiver cache across the trainer's sleep/wake cycles ([vllm#42995](https://github.com/vllm-project/vllm/issues/42995), fixed upstream by [vllm#43001](https://github.com/vllm-project/vllm/pull/43001)). This is a vLLM version issue, not an Agent Lightning bug. On affected versions, keep `actor_rollout_ref.rollout.enable_prefix_caching: False` (the default in this example) and restart the run — resuming from the latest checkpoint if you have checkpointing enabled.
