@@ -103,6 +103,37 @@ def test_symlinks_are_excluded_and_top_level_src_module_is_resolved(tmp_path: Pa
         link.symlink_to(root / "src.py")
     except OSError:
         pytest.skip("symlink creation is not permitted")
+    if not link.is_symlink():
+        pytest.skip("filesystem does not retain symbolic links")
     subprocess.run(["git", "-C", str(root), "add", "linked.py"], check=True)
     selected = repo_context.select_context(root, "repair", hops=1)
     assert [module.path for module, _ in selected] == ["src.py", "client.py"]
+
+
+def test_unicode_repository_root_and_paths_are_decoded_as_utf8(tmp_path: Path) -> None:
+    root = _repository(
+        tmp_path / "caf\u00e9",
+        {"m\u00f3dulo/core.py": "def repair(): pass\n"},
+    )
+    selected = repo_context.select_context(root, "repair")
+    assert selected[0][0].path == "m\u00f3dulo/core.py"
+
+
+def test_recursive_expansion_respects_each_hop_and_terminates_cycles(tmp_path: Path) -> None:
+    root = _repository(
+        tmp_path,
+        {
+            "entry.py": "from middle import normalize\ndef repair(): pass\n",
+            "middle.py": "from leaf import clean\ndef normalize(): pass\n",
+            "leaf.py": "from middle import normalize\ndef clean(): pass\n",
+            "unrelated.py": "def untouched(): pass\n",
+        },
+    )
+    assert [m.path for m, _ in repo_context.select_context(root, "repair", hops=0)] == ["entry.py"]
+    assert [m.path for m, _ in repo_context.select_context(root, "repair", hops=1)] == ["entry.py", "middle.py"]
+    assert [m.path for m, _ in repo_context.select_context(root, "repair", hops=2)] == [
+        "entry.py",
+        "middle.py",
+        "leaf.py",
+    ]
+    assert len(repo_context.select_context(root, "repair", hops=100)) == 3

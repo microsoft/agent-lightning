@@ -93,6 +93,7 @@ def select_context(root: Path, query: str, *, hops: int = 1, max_files: int = 8)
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     if Path(repository.stdout.strip()).resolve() != root:
         raise ValueError("root must be the repository top-level directory")

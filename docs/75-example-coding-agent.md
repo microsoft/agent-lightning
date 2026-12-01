@@ -95,6 +95,36 @@ regressions, latency, and inference cost; context retrieval alone is not evidenc
 of improved coding accuracy. No GPU training or model-quality improvement has
 been established for this prototype.
 
+### Reproducing the retrieval experiment
+
+Run the same deterministic experiment on native Windows and in an Ubuntu 24.04
+container, from the repository root:
+
+```bash
+python -m examples.swe_smith.benchmark_repo_context
+python -m pytest -q tests/examples/test_repo_context.py
+```
+
+The experiment creates a temporary Git repository with 67 Python sources,
+including a three-file import chain, a cycle, and 64 unrelated files. It queries
+`repair` with zero, one, and two expansion hops and asserts the exact expected
+selection at each depth. Its non-ASCII repository name also exercises Windows
+Git output decoding. It does not execute fixture code or call a model.
+
+The Windows Python 3.12.16 and Ubuntu 24.04 Python 3.12.3 runs produced the same
+selection: one, two, then all three relevant files. At two hops, the selected
+source contains 189 characters versus 3,177 characters across the full fixture.
+These counts exclude retrieval metadata and prompt overhead. They are **not
+token counts, model-quality results, or cost savings**, and this synthetic
+fixture is not a representative coding benchmark. The experiment is a
+reproducible functional check of recursive retrieval and platform parity.
+
+Cross-platform iteration found and fixed a Windows-only failure: Git emits
+UTF-8 repository paths, whereas Python's default subprocess decoding can use
+the Windows locale. The selector now decodes that output explicitly as UTF-8.
+The regression suite covers Unicode roots/paths and exact multi-hop/cycle
+behavior in addition to the earlier import, bounds, and exclusion cases.
+
 ## Training
 
 The distributed launcher has three roles and must be started in this order:
