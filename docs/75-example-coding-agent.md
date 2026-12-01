@@ -64,6 +64,37 @@ python examples/swe_smith/pull_images.py \
 
 This command installs the OpenAI client into each required SWE-smith base image and creates the `:openai` tags expected by `job-template-openai.yaml`. Run it again if the datasets introduce new repository images.
 
+## Experimental local repository context
+
+For a local, read-only context-selection experiment, `repo_context.py` finds
+Python symbols mentioned in a task and expands their local imports and importers:
+
+```bash
+python examples/swe_smith/repo_context.py \
+    --root . --query "run_agent_loop" --hops 1 --max-files 8
+```
+
+It outputs JSON containing source paths, selection reasons, and symbol line
+numbers. It uses only Python's standard library and Git, does not call a model,
+and does not execute repository code. Only tracked Python sources are read;
+test paths, hidden paths, and symlinks are excluded. Parse errors, ambiguous
+module names, and queries with no matches fail explicitly.
+
+This is a **CodePlan-inspired prototype**, not the CodePlan implementation or
+a training feature. See the [CodePlan research replication package](https://github.com/microsoft/CodePlan).
+Import edges are a static approximation, not a call graph: dynamic imports,
+runtime dispatch, and nonstandard source roots are not resolved. File count and
+graph depth are bounded, but output tokens are not. Review the selected context
+before supplying it to an agent, and use only repositories you are authorized
+to inspect. This tool is not installed inside rollout pods and does not change
+their prompts, rewards, or existing training behavior.
+
+For a controlled experiment, compare the same model and held-out tasks with and
+without this context under equal token/time limits. Measure task resolution,
+regressions, latency, and inference cost; context retrieval alone is not evidence
+of improved coding accuracy. No GPU training or model-quality improvement has
+been established for this prototype.
+
 ## Training
 
 The distributed launcher has three roles and must be started in this order:
