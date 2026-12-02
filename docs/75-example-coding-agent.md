@@ -125,6 +125,96 @@ the Windows locale. The selector now decodes that output explicitly as UTF-8.
 The regression suite covers Unicode roots/paths and exact multi-hop/cycle
 behavior in addition to the earlier import, bounds, and exclusion cases.
 
+### Experimental C++, Rust, and Java repair loop
+
+`benchmark_symbolic_repair.py` adds a separate, opt-in local experiment:
+**compile/type-check → generate repair → check again**, stopping when public
+checks pass or the model-call budget is exhausted. A final held-out check is
+never sent back to the model. This does not change SWE-smith training or extend
+the Python-only context selector to other languages.
+
+The symbolic component is the ordinary C++ compiler, Rust compiler/borrow
+checker, or Java compiler, followed by small behavioral checks. It is not a
+theorem prover, a learned neural-symbolic architecture, or a correctness proof.
+The six original fixtures cover missing headers/imports, Rust reference and
+ownership errors, and Java numeric widening. Their purpose is to make the
+experiment reproducible, not to represent real repository-level coding tasks.
+
+The paired arms use **the same compiler and tests**:
+
+- `raw`: send complete compiler feedback (bounded to 24,000 bytes).
+- `compact`: deterministically retain error/context/help lines, capped at
+  2,000 characters, without another model call.
+
+Consequently, this measures **diagnostic compaction**, not the benefit of
+checking versus an unchecked agent. Both arms use the same initial broken
+source, model, seed, prompt template, context window, and attempt/output limits.
+Arm order alternates across trials. Every completed model call contributes
+server-reported prompt and completion tokens; there are no character-based token
+estimates. Failed repairs count too. The report identifies paired regressions
+even when aggregate pass counts are equal.
+
+Build the checker image, then use an existing local Ollama model:
+
+```powershell
+docker build -f examples\swe_smith\Dockerfile.symbolic-repair -t agl-symbolic-repair:ubuntu24 .
+python -m examples.swe_smith.benchmark_symbolic_repair --model qwen2.5-coder:1.5b --trials 3 --output symbolic-repair-windows.json
+$env:AGL_SYMBOLIC_IMAGE = "agl-symbolic-repair:ubuntu24"
+python -m pytest -q tests\examples\test_symbolic_repair.py tests\examples\test_repo_context.py
+```
+
+The Python controller supports Windows and Linux and uses only the standard
+library. **All generated C++, Rust, and Java programs execute in Ubuntu
+containers, not natively on Windows.** The checker has no host mounts or
+network, runs as a non-root user with dropped capabilities and a read-only root,
+and bounds memory, processes, scratch space, diagnostics, and compile/run time.
+Docker is defense in depth, not a sufficient boundary for actively hostile
+code. Generated programs can subvert behavioral harnesses; use only these
+reviewable fixtures on an appropriately isolated development machine.
+
+The endpoint defaults to `http://127.0.0.1:11434`; only loopback HTTP origins
+without credentials are accepted, and redirects are not followed. No models
+are downloaded automatically. The request uses temperature zero, a 4,096-token
+context window, and four CPU threads. Defaults allow at most three repair calls
+and 1,024 generated tokens per call; `--max-attempts` and
+`--max-output-tokens` change these bounds equally for both arms. These are
+**call/output limits**, not a hard aggregate prompt-plus-completion token cap.
+A request times out after 600 seconds. Missing usage, invalid structured model
+output, transport failures, and container failures abort explicitly rather than
+being reported as savings. Completed arms are saved incrementally to `--output`.
+Reports contain prompts, generated source, diagnostics, compiler/image/model
+metadata, measured usage, success, and elapsed time.
+
+#### Ubuntu controller reproduction
+
+The optional `validation` image includes pytest, Git, and the Docker client.
+On an Ubuntu Docker host, from the repository root:
+
+```bash
+docker build --target validation -f examples/swe_smith/Dockerfile.symbolic-repair -t agl-symbolic-validation:ubuntu24 .
+docker run --rm --network none \
+  --mount type=bind,source="$PWD",target=/repo,readonly \
+  --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
+  -e PYTHONDONTWRITEBYTECODE=1 -e AGL_SYMBOLIC_IMAGE=agl-symbolic-repair:ubuntu24 \
+  agl-symbolic-validation:ubuntu24 \
+  python3 -m pytest -q -p no:cacheprovider tests/examples/test_symbolic_repair.py tests/examples/test_repo_context.py
+```
+
+The Docker socket grants the **trusted controller** control of the Docker
+daemon; never expose it to generated-code containers. Run the benchmark with
+the same mounts, a separate writable results directory mounted at `/results`,
+and `--network host` when Ollama listens on the Linux host's loopback interface.
+Use `python3 -m examples.swe_smith.benchmark_symbolic_repair --trials 3
+--output /results/symbolic-repair-ubuntu.json` as the container command.
+For Ollama already running in a container, sharing that container's network
+namespace (`--network container:<ollama-container>`) keeps the model endpoint
+on loopback without enabling remote endpoint support.
+
+Compare total prompt-plus-completion tokens **alongside held-out success and
+paired regressions**. Server-reported tokens are not billed cost or actual GPU
+work saved, and repeated temperature-zero trials are not independent samples.
+No general token-efficiency or coding-quality claim follows from this fixture.
+
 ## Training
 
 The distributed launcher has three roles and must be started in this order:
