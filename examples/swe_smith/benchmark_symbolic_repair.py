@@ -121,6 +121,8 @@ class DockerChecker:
             # Killing docker's client does not guarantee that its container stops.
             subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30, check=True)
             raise
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(f"Docker checker failed (exit {exc.returncode}): {exc.stderr}") from exc
         return json.loads(result.stdout)
 
     def check(self, task: RepairTask, source: str, *, heldout: bool = False) -> Check:

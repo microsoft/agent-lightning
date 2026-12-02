@@ -222,6 +222,15 @@ def test_cli_pins_image_and_persists_experiment_failure(tmp_path: Path, monkeypa
     assert report["runs"] == [] and "summary" not in report
 
 
+def test_docker_startup_failure_includes_daemon_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(125, command, stderr="No such image: sha256:missing")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="No such image: sha256:missing"):
+        benchmark.DockerChecker("sha256:missing").run("cpp", "source")
+
+
 FIXED_SOURCES = {
     "cpp-clamp": "#include <algorithm>\n" + TASKS[0].broken_source,
     "cpp-distinct": "#include <set>\n" + TASKS[1].broken_source,

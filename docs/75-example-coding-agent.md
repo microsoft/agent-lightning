@@ -215,6 +215,55 @@ paired regressions**. Server-reported tokens are not billed cost or actual GPU
 work saved, and repeated temperature-zero trials are not independent samples.
 No general token-efficiency or coding-quality claim follows from this fixture.
 
+#### Recorded local-model experiment
+
+The [Windows report](../examples/swe_smith/results/symbolic-repair-windows.json)
+retains all prompts, candidates, diagnostics, usage, and failures from a
+Windows 11 / Python 3.12.16 controller using local `qwen2.5-coder:1.5b`.
+There are six tasks, two seeds per task, and two arms: 12 matched pairs and
+32 measured model calls. Each arm has the same three-attempt limit and
+512-output-token limit per call.
+
+| Language | Raw total tokens | Compact total tokens | Held-out successes, raw / compact |
+|---|---:|---:|---|
+| C++ | 1,506 | 1,204 | 4/4 / 4/4 |
+| Rust | 1,392 | 1,264 | 4/4 / 4/4 |
+| Java | 1,990 | 1,888 | 0/4 / 0/4 |
+| **All** | **4,888** | **4,356** | **8/12 / 8/12** |
+
+Compact feedback used **532 fewer reported tokens (10.88%)** in this completed
+paired experiment, with no paired held-out regressions. Raw usage was 4,086
+prompt plus 802 completion tokens; compact usage was 3,560 plus 796.
+This is a small synthetic observation, not a statistically established or
+general coding-token reduction.
+
+**Java did not succeed with this model.** For `java-wide-sum`, the model changed
+an assignment to a compound assignment, making compilation and small public
+checks pass while retaining integer overflow; the held-out large-input check
+caught it. For `java-sorted-copy`, it repeated the missing-import implementation
+until the attempt budget expired. These failures are included in token totals.
+Lower Java token counts do not establish useful Java repairs. Reference fixes
+for both tasks do pass the real compiler and public/held-out integration tests.
+
+The experiment is Windows-controlled with Ubuntu-hosted compilers, not native
+Windows C++/Rust/Java validation. Ubuntu controller validation and replay of the
+recorded candidates are separate from model inference; they do not supply a
+second token-savings measurement. The
+[Ubuntu replay report](../examples/swe_smith/results/symbolic-repair-ubuntu-replay.json)
+records **32 candidate checks and 24 held-out checks**, all matching the Windows
+report's phase, exit code, and output exactly, including the Java failures.
+It records both original-byte and LF-normalized SHA-256 hashes of the source
+report so Git line-ending conversion does not prevent verification. The final focused suite passed
+29 tests on Windows (one symlink-permission skip) and 30 on Ubuntu; both runs
+include real compiler integration checks. Ruff, targeted Pyright, and Python
+compilation also passed.
+
+The checker image was rebuilt after worker
+formatting during development, so image digests differ; compiler versions are
+recorded for comparison. An earlier preparation request timed out after 180
+seconds without returning usage and is excluded. These totals therefore do not
+represent all tokens spent during development.
+
 ## Training
 
 The distributed launcher has three roles and must be started in this order:
