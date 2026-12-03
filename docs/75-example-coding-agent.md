@@ -129,27 +129,34 @@ behavior in addition to the earlier import, bounds, and exclusion cases.
 
 `benchmark_symbolic_repair.py` adds a separate, opt-in local experiment:
 **compile/type-check → generate repair → check again**, stopping when public
-checks pass or the model-call budget is exhausted. A final held-out check is
+checks pass or the model-call budget is exhausted for feedback-enabled arms.
+A final held-out check is
 never sent back to the model. This does not change SWE-smith training or extend
 the Python-only context selector to other languages.
 
 The symbolic component is the ordinary C++ compiler, Rust compiler/borrow
 checker, or Java compiler, followed by small behavioral checks. It is not a
 theorem prover, a learned neural-symbolic architecture, or a correctness proof.
-The six original fixtures cover missing headers/imports, Rust reference and
-ownership errors, and Java numeric widening. Their purpose is to make the
+The nine original fixtures cover missing headers/imports, Rust reference and
+ownership errors, and integer widening/overflow boundaries. Their purpose is to make the
 experiment reproducible, not to represent real repository-level coding tasks.
 
-The paired arms use **the same compiler and tests**:
+The matched arms use **the same compiler and tests for evaluation**:
 
+- `no_feedback`: receive only the task and current candidate, never compiler or
+  test verdicts. Use the fixed attempt/token budget even if an intermediate
+  candidate passes. Evaluate the final candidate, not an oracle-selected best
+  candidate.
 - `raw`: send complete compiler feedback (bounded to 24,000 bytes).
 - `compact`: deterministically retain error/context/help lines, capped at
   2,000 characters, without another model call.
 
-Consequently, this measures **diagnostic compaction**, not the benefit of
-checking versus an unchecked agent. Both arms use the same initial broken
+Raw versus compact measures **diagnostic compaction**. Comparing either to
+no-feedback measures the complete feedback-and-stopping policy, not solely
+diagnostic wording: public-pass stopping itself supplies feedback and is
+therefore disabled in the no-feedback arm. All arms use the same initial broken
 source, model, seed, prompt template, context window, and attempt/output limits.
-Arm order alternates across trials. Every completed model call contributes
+Arm order rotates across tasks and trials. Every completed model call contributes
 server-reported prompt and completion tokens; there are no character-based token
 estimates. Failed repairs count too. The report identifies paired regressions
 even when aggregate pass counts are equal.
@@ -158,7 +165,7 @@ Build the checker image, then use an existing local Ollama model:
 
 ```powershell
 docker build -f examples\swe_smith\Dockerfile.symbolic-repair -t agl-symbolic-repair:ubuntu24 .
-python -m examples.swe_smith.benchmark_symbolic_repair --model qwen2.5-coder:1.5b --trials 3 --output symbolic-repair-windows.json
+python -m examples.swe_smith.benchmark_symbolic_repair --model qwen2.5-coder:1.5b --trials 3 --max-total-tokens 16384 --output symbolic-repair-three-arm.json
 $env:AGL_SYMBOLIC_IMAGE = "agl-symbolic-repair:ubuntu24"
 python -m pytest -q tests\examples\test_symbolic_repair.py tests\examples\test_repo_context.py
 ```
@@ -177,13 +184,44 @@ without credentials are accepted, and redirects are not followed. No models
 are downloaded automatically. The request uses temperature zero, a 4,096-token
 context window, and four CPU threads. Defaults allow at most three repair calls
 and 1,024 generated tokens per call; `--max-attempts` and
-`--max-output-tokens` change these bounds equally for both arms. These are
-**call/output limits**, not a hard aggregate prompt-plus-completion token cap.
+`--max-output-tokens` change these bounds equally for all arms.
+`--max-total-tokens` additionally caps measured prompt plus completion tokens
+per task/seed/arm (default 16,384). Before a call, reserve the entire 4,096-token
+Ollama context bound plus the allowed output; reduce the output allowance to
+fit the remaining budget or stop before calling. This deliberately conservative
+reservation can leave unused tokens. Enforcement assumes the backend honors its
+context/output limits; usage exceeding the reservation aborts explicitly rather
+than being reported as a successful bounded run. A zero-call budget exhaustion
+is retained as an unsolved result, not a free success.
 A request times out after 600 seconds. Missing usage, invalid structured model
 output, transport failures, and container failures abort explicitly rather than
 being reported as savings. Completed arms are saved incrementally to `--output`.
 Reports contain prompts, generated source, diagnostics, compiler/image/model
-metadata, measured usage, success, and elapsed time.
+metadata, measured usage, success, and elapsed time. Completed attempts are
+checkpointed before continuing; provider response data is retained on reported
+generation failures when available. Transport failures without returned usage
+remain unknown-cost failures, not zero-cost calls. Existing output files are
+never overwritten. Schema version 2 records arm names, stopping reasons, budget
+limits, and a SHA-256 hash of all task definitions, including held-out checks.
+Summary reports include matched gains/regressions against the no-feedback arm.
+
+The held-out checks are withheld from repair prompts, **not private or
+contamination-free**: they are committed public fixtures. More synthetic tasks
+and repeated seeds do not establish repository-level generalization or
+independent statistical samples. A research-grade effectiveness claim requires
+an independently selected real-task benchmark, multiple model families,
+task-level uncertainty estimates, and equal-budget baselines. This harness is
+evaluation infrastructure, not a claim of a novel repair algorithm.
+For broader feedback evaluation methodology, see
+[FeedbackEval](https://arxiv.org/abs/2504.06939); its reported results are not
+reproduced by this experiment.
+[EviACT](https://arxiv.org/abs/2605.27238) likewise studies coordinated
+retrieval, compilation, and test gates on repository-level tasks. Neither work
+is evidence that this small-fixture implementation is novel or equally
+effective. A subsequent real-repository evaluation should use a pinned
+[SWE-bench evaluation harness](https://www.swebench.com/SWE-bench/guides/evaluation/)
+and published instance selection rather than relabeling these fixtures as
+SWE-bench results.
 
 #### Ubuntu controller reproduction
 
@@ -216,6 +254,10 @@ work saved, and repeated temperature-zero trials are not independent samples.
 No general token-efficiency or coding-quality claim follows from this fixture.
 
 #### Recorded local-model experiment
+
+The following is the **historical six-task, two-arm experiment**, predating the
+three-arm controller and expanded task manifest above. Its totals must not be
+attributed to the current implementation or treated as no-feedback evidence.
 
 The [Windows report](../examples/swe_smith/results/symbolic-repair-windows.json)
 retains all prompts, candidates, diagnostics, usage, and failures from a
