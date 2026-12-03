@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (c) Microsoft. All rights reserved.
 
-"""Paired local-model experiment: raw versus compact compiler feedback."""
+"""Matched local-model experiment with feedback ablation and reserved token budgets."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import platform
@@ -13,6 +14,7 @@ import re
 import subprocess
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
@@ -20,7 +22,8 @@ from urllib.parse import urlsplit
 
 from .repair_tasks import TASKS, RepairTask
 
-Arm = Literal["raw", "compact"]
+Arm = Literal["no_feedback", "raw", "compact"]
+ARMS: tuple[Arm, ...] = ("no_feedback", "raw", "compact")
 
 
 @dataclass(frozen=True)
@@ -65,9 +68,13 @@ class RepairRun(TypedDict):
     heldout: dict[str, object]
     solved: bool
     elapsed_seconds: float
+    stop_reason: str
+    token_budget: int | None
 
 
 class Model(Protocol):
+    prompt_token_limit: int
+
     def generate(self, prompt: str, *, seed: int, max_output_tokens: int) -> Generation: ...
 
 
@@ -141,6 +148,8 @@ class DockerChecker:
 
 
 class OllamaModel:
+    prompt_token_limit = 4096
+
     def __init__(self, endpoint: str, model: str) -> None:
         url = urlsplit(endpoint)
         if (
@@ -156,6 +165,7 @@ class OllamaModel:
         self.host = url.hostname
         self.port = url.port or 11434
         self.model = model
+        self.last_response: dict[str, object] | None = None
 
     def request(self, path: str, payload: dict[str, object] | None = None) -> dict[str, object]:
         connection = http.client.HTTPConnection(self.host, self.port, timeout=600)
@@ -178,6 +188,7 @@ class OllamaModel:
             connection.close()
 
     def generate(self, prompt: str, *, seed: int, max_output_tokens: int) -> Generation:
+        self.last_response = None
         data = self.request(
             "/api/chat",
             {
@@ -206,6 +217,7 @@ class OllamaModel:
                 },
             },
         )
+        self.last_response = data
         if data.get("done") is not True:
             raise ValueError("Ollama returned an incomplete generation")
         prompt_tokens, completion_tokens = data.get("prompt_eval_count"), data.get("eval_count")
@@ -231,6 +243,8 @@ class OllamaModel:
 
 
 def feedback(check: Check, arm: Arm) -> str:
+    if arm == "no_feedback":
+        return "No checker feedback is available. Review the implementation against the task."
     if arm not in {"raw", "compact"}:
         raise ValueError(f"unknown experiment arm: {arm}")
     header = f"{check.phase} exit={check.returncode}\n"
@@ -257,36 +271,61 @@ def repair(
     seed: int,
     max_attempts: int,
     max_output_tokens: int,
+    max_total_tokens: int | None = None,
+    on_attempt: Callable[[Attempt], None] | None = None,
 ) -> RepairRun:
     if max_attempts < 1 or max_output_tokens < 1:
         raise ValueError("attempt and output-token budgets must be positive")
     if initial.passed:
         raise ValueError("the broken source must fail before repair")
+    if arm not in ARMS:
+        raise ValueError(f"unknown experiment arm: {arm}")
+    if max_total_tokens is not None and (max_total_tokens < 1 or model.prompt_token_limit < 1):
+        raise ValueError("total-token budget and model prompt-token bound must be positive")
     source, check = task.broken_source, initial
     attempts: list[Attempt] = []
     started = time.monotonic()
+    spent = 0
+    stop_reason = "attempt_budget"
     for attempt in range(max_attempts):
+        output_limit = max_output_tokens
+        if max_total_tokens is not None:
+            output_limit = min(output_limit, max_total_tokens - spent - model.prompt_token_limit)
+            if output_limit < 1:
+                stop_reason = "token_budget"
+                break
         diagnostic = feedback(check, arm)
         prompt = (
             f"Language: {task.language}\nTask: {task.instruction}\n"
             f"Current source:\n{source}\nChecker feedback:\n{diagnostic}\n"
             "Return the complete repaired implementation, including required headers/imports."
         )
-        generation = model.generate(prompt, seed=seed + attempt, max_output_tokens=max_output_tokens)
+        generation = model.generate(prompt, seed=seed + attempt, max_output_tokens=output_limit)
         if generation.prompt_tokens <= 0 or generation.completion_tokens <= 0:
             raise ValueError("model must return positive measured usage")
         source = generation.source
-        check = checker.check(task, source)
         attempts.append(
             {
                 "prompt": prompt,
                 "source": generation.source,
                 "prompt_tokens": generation.prompt_tokens,
                 "completion_tokens": generation.completion_tokens,
-                "check": asdict(check),
+                "check": {"phase": "pending"},
             }
         )
-        if check.passed:
+        if on_attempt is not None:
+            on_attempt(attempts[-1])
+        spent += generation.prompt_tokens + generation.completion_tokens
+        if max_total_tokens is not None and (
+            generation.prompt_tokens > model.prompt_token_limit
+            or generation.completion_tokens > output_limit
+            or spent > max_total_tokens
+        ):
+            raise ValueError("provider usage exceeded the reserved token bound; experiment cannot enforce its budget")
+        check = checker.check(task, source)
+        attempts[-1]["check"] = asdict(check)
+        if check.passed and arm != "no_feedback":
+            stop_reason = "public_passed"
             break
     # Never feed held-out verdicts back into the repair loop.
     heldout = checker.check(task, source, heldout=True)
@@ -302,6 +341,8 @@ def repair(
         "heldout": asdict(heldout),
         "solved": check.passed and heldout.passed,
         "elapsed_seconds": time.monotonic() - started,
+        "stop_reason": stop_reason,
+        "token_budget": max_total_tokens,
     }
 
 
@@ -314,9 +355,12 @@ def summarize(runs: list[RepairRun]) -> dict[str, object]:
         if run["arm"] in pair:
             raise ValueError("duplicate task/seed/arm result")
         pair[run["arm"]] = run["solved"]
-    if not pairs or any(set(pair) != {"raw", "compact"} for pair in pairs.values()):
-        raise ValueError("summary requires complete raw/compact pairs")
-    for arm in ("raw", "compact"):
+    expected = set(ARMS) if any(run["arm"] == "no_feedback" for run in runs) else {"raw", "compact"}
+    if not pairs or any(set(pair) != expected for pair in pairs.values()):
+        raise ValueError("summary requires complete matched task/seed/arm results")
+    for arm in ARMS:
+        if arm not in expected:
+            continue
         selected = [run for run in runs if run["arm"] == arm]
         prompt = sum(run["prompt_tokens"] for run in selected)
         completion = sum(run["completion_tokens"] for run in selected)
@@ -328,16 +372,24 @@ def summarize(runs: list[RepairRun]) -> dict[str, object]:
             "total_tokens": prompt + completion,
         }
     raw, compact = arms["raw"]["total_tokens"], arms["compact"]["total_tokens"]
-    if raw <= 0:
-        raise ValueError("cannot compute savings without measured baseline tokens")
     regressions = sum(bool(pair["raw"]) and not pair["compact"] for pair in pairs.values())
     return {
         "arms": arms,
         "paired_regressions": regressions,
-        "token_reduction_fraction": (raw - compact) / raw,
+        "token_reduction_fraction": (raw - compact) / raw if raw else None,
         "lower_tokens_without_observed_regression": compact < raw
         and regressions == 0
         and arms["compact"]["solved"] > 0,
+        "matched_groups": len(pairs),
+        "unique_tasks": len({task for task, _ in pairs}),
+        "feedback_vs_no_feedback": {
+            arm: {
+                "gains": sum(not pair["no_feedback"] and pair[arm] for pair in pairs.values()),
+                "regressions": sum(pair["no_feedback"] and not pair[arm] for pair in pairs.values()),
+            }
+            for arm in ("raw", "compact")
+            if "no_feedback" in expected
+        },
     }
 
 
@@ -349,10 +401,13 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--max-attempts", type=int, default=3)
     parser.add_argument("--max-output-tokens", type=int, default=1024)
+    parser.add_argument("--max-total-tokens", type=int, default=16384, help="Prompt plus completion cap per arm")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if min(args.trials, args.max_attempts, args.max_output_tokens) < 1:
-        parser.error("trials, max-attempts, and max-output-tokens must be positive")
+    if min(args.trials, args.max_attempts, args.max_output_tokens, args.max_total_tokens) < 1:
+        parser.error("trials and all budgets must be positive")
+    if args.output.exists():
+        parser.error("output already exists; choose a new report path to preserve prior evidence")
     model = OllamaModel(args.endpoint, args.model)
     image_id = subprocess.run(
         ["docker", "image", "inspect", "--format", "{{.Id}}", args.image],
@@ -377,11 +432,20 @@ def main() -> None:
             "context_window": 4096,
             "cpu_threads": 4,
             "request_timeout_seconds": 600,
+            "max_total_tokens_per_arm": args.max_total_tokens,
+            "reserved_prompt_tokens_per_call": model.prompt_token_limit,
         },
-        "limitations": "Six synthetic compiler-error repairs, not a representative benchmark. Both arms use "
-        "the same checker; only diagnostic verbosity differs. Server-reported tokens are not billed cost. "
+        "schema_version": 2,
+        "arms": ARMS,
+        "task_manifest_sha256": hashlib.sha256(
+            json.dumps([asdict(task) for task in TASKS], sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+        "limitations": "Original synthetic compiler-error repairs, not a representative benchmark. "
+        "No-feedback uses fixed attempts without verdict-dependent stopping; raw/compact stop on public success. "
+        "This compares bounded policies, not isolated diagnostic wording. Server-reported tokens are not billed cost. "
         "Repeated temperature-zero trials are not independent samples. Behavioral checks are not proofs; "
-        "generated code can subvert a harness. Docker is defense in depth, not a hostile-code security boundary.",
+        "generated code can subvert a harness. Docker is defense in depth, not a hostile-code security boundary. "
+        "Held-out checks are public repository fixtures, not a contamination-free dataset.",
     }
     runs: list[RepairRun] = []
     report["runs"] = runs
@@ -396,10 +460,23 @@ def main() -> None:
         if initial.phase != "compile" or initial.returncode in {0, 124}:
             raise ValueError(f"{task.name}: fixture must fail compilation without a timeout: {initial}")
         for trial in range(args.trials):
-            # Alternate execution order to avoid assigning every cold call to one arm.
-            order: tuple[Arm, Arm] = ("raw", "compact") if trial % 2 == 0 else ("compact", "raw")
+            offset = (TASKS.index(task) + trial) % len(ARMS)
+            order = ARMS[offset:] + ARMS[:offset]
             for arm in order:
                 print(f"{task.name} trial={trial} {arm}: starting", flush=True)
+                partial_attempts: list[Attempt] = []
+                report["in_progress"] = {
+                    "task": task.name,
+                    "trial": trial,
+                    "arm": arm,
+                    "attempts": partial_attempts,
+                }
+
+                def save_attempt(attempt: Attempt, destination: list[Attempt] = partial_attempts) -> None:
+                    destination.append(attempt)
+                    save()
+
+                save()
                 try:
                     result = repair(
                         task,
@@ -410,6 +487,8 @@ def main() -> None:
                         seed=1729 + trial,
                         max_attempts=args.max_attempts,
                         max_output_tokens=args.max_output_tokens,
+                        max_total_tokens=args.max_total_tokens,
+                        on_attempt=save_attempt,
                     )
                 except (
                     OSError,
@@ -424,10 +503,12 @@ def main() -> None:
                         "arm": arm,
                         "type": type(exc).__name__,
                         "message": str(exc),
+                        "last_model_response": model.last_response,
                     }
                     save()
                     raise
                 runs.append(result)
+                del report["in_progress"]
                 save()
                 print(f"{task.name} trial={trial} {arm}: solved={result['solved']}", flush=True)
     report["summary"] = summarize(runs)

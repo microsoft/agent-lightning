@@ -19,6 +19,8 @@ PASS = benchmark.Check("test", 0, "")
 
 
 class ScriptedModel:
+    prompt_token_limit = 100
+
     def __init__(self) -> None:
         self.prompts: list[str] = []
         self.seeds: list[int] = []
@@ -77,6 +79,98 @@ def test_budget_exhaustion_and_heldout_failure_are_not_success() -> None:
     assert len(model.prompts) == 1
 
 
+def test_no_feedback_does_not_leak_verdicts_or_stop_on_public_success() -> None:
+    model = ScriptedModel()
+    result = benchmark.repair(
+        TASKS[0],
+        model,
+        ScriptedChecker([PASS, FAILURE]),
+        benchmark.Check("compile", 1, "PUBLIC_SENTINEL"),
+        arm="no_feedback",
+        seed=7,
+        max_attempts=2,
+        max_output_tokens=10,
+    )
+    assert len(model.prompts) == 2
+    assert all("PUBLIC_SENTINEL" not in prompt and "exit=" not in prompt for prompt in model.prompts)
+    assert not result["solved"]
+    assert result["stop_reason"] == "attempt_budget"
+
+
+def test_total_budget_reserves_prompt_and_reduces_output_before_each_call() -> None:
+    model = ScriptedModel()
+    result = benchmark.repair(
+        TASKS[0],
+        model,
+        ScriptedChecker([FAILURE, FAILURE]),
+        FAILURE,
+        arm="raw",
+        seed=1,
+        max_attempts=3,
+        max_output_tokens=20,
+        max_total_tokens=225,
+    )
+    assert [attempt["completion_tokens"] for attempt in result["attempts"]] == [20, 5]
+    assert result["prompt_tokens"] + result["completion_tokens"] == 225
+    assert result["stop_reason"] == "token_budget"
+    model = ScriptedModel()
+    result = benchmark.repair(
+        TASKS[0],
+        model,
+        ScriptedChecker([]),
+        FAILURE,
+        arm="raw",
+        seed=1,
+        max_attempts=3,
+        max_output_tokens=20,
+        max_total_tokens=100,
+    )
+    assert not model.prompts and not result["solved"]
+    assert result["stop_reason"] == "token_budget"
+
+
+def test_provider_exceeding_reserved_usage_is_an_explicit_failure() -> None:
+    model = ScriptedModel()
+    model.prompt_token_limit = 99
+    with pytest.raises(ValueError, match="reserved token bound"):
+        benchmark.repair(
+            TASKS[0],
+            model,
+            ScriptedChecker([PASS]),
+            FAILURE,
+            arm="raw",
+            seed=1,
+            max_attempts=1,
+            max_output_tokens=10,
+            max_total_tokens=200,
+        )
+
+
+def test_attempt_checkpoint_retains_calls_before_later_generation_failure() -> None:
+    class FailingModel(ScriptedModel):
+        def generate(self, prompt: str, *, seed: int, max_output_tokens: int) -> benchmark.Generation:
+            if self.prompts:
+                raise RuntimeError("later request failed")
+            return super().generate(prompt, seed=seed, max_output_tokens=max_output_tokens)
+
+    saved: list[benchmark.Attempt] = []
+    with pytest.raises(RuntimeError, match="later request failed"):
+        benchmark.repair(
+            TASKS[0],
+            FailingModel(),
+            ScriptedChecker([FAILURE]),
+            FAILURE,
+            arm="raw",
+            seed=1,
+            max_attempts=2,
+            max_output_tokens=10,
+            on_attempt=saved.append,
+        )
+    assert len(saved) == 1
+    assert saved[0]["prompt_tokens"] == 100
+    assert saved[0]["source"] == "candidate 1"
+
+
 @pytest.mark.parametrize("attempts,tokens", [(0, 10), (1, 0), (-1, 10)])
 def test_invalid_budgets_fail_before_model_calls(attempts: int, tokens: int) -> None:
     model = ScriptedModel()
@@ -133,6 +227,17 @@ def test_summary_uses_paired_success_not_equal_aggregate_success() -> None:
         benchmark.summarize(runs[:1])
     with pytest.raises(ValueError, match="duplicate"):
         benchmark.summarize(runs + runs)
+    baseline = runs[0].copy()
+    baseline["arm"], baseline["solved"] = "no_feedback", False
+    with pytest.raises(ValueError, match="complete"):
+        benchmark.summarize([*runs, baseline])
+    summary = benchmark.summarize([runs[0], runs[1], baseline])
+    assert summary["matched_groups"] == 1
+    assert summary["unique_tasks"] == 1
+    assert summary["feedback_vs_no_feedback"] == {
+        "raw": {"gains": 1, "regressions": 0},
+        "compact": {"gains": 0, "regressions": 0},
+    }
 
 
 def test_ollama_requires_actual_usage_and_structured_source(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -222,6 +327,16 @@ def test_cli_pins_image_and_persists_experiment_failure(tmp_path: Path, monkeypa
     assert report["runs"] == [] and "summary" not in report
 
 
+def test_cli_refuses_to_overwrite_previous_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "report.json"
+    output.write_text("original evidence", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["benchmark", "--output", str(output)])
+    with pytest.raises(SystemExit) as exc:
+        benchmark.main()
+    assert exc.value.code == 2
+    assert output.read_text(encoding="utf-8") == "original evidence"
+
+
 def test_docker_startup_failure_includes_daemon_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
     def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.CalledProcessError(125, command, stderr="No such image: sha256:missing")
@@ -238,6 +353,9 @@ FIXED_SOURCES = {
     "rust-owned": TASKS[3].broken_source.replace("let mut result = value;", "let mut result = value.to_owned();"),
     "java-wide-sum": TASKS[4].broken_source.replace("int total = 0;", "long total = 0;"),
     "java-sorted-copy": "import java.util.Arrays;\n" + TASKS[5].broken_source,
+    "cpp-wide-total": "#include <numeric>\n" + TASKS[6].broken_source.replace("end(), 0)", "end(), 0LL)"),
+    "rust-absolute": TASKS[7].broken_source.replace("value.abs()", "value.unsigned_abs()"),
+    "java-wide-product": TASKS[8].broken_source.replace("(double) a", "(long) a"),
 }
 
 
