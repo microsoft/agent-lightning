@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "normalization": "For lf_sha256 only, replace CRLF bytes with LF before hashing. runtime_sha256 preserves original execution-time bytes. Archived reports are not rewritten to change provenance.",
+  "reports": [
+    {
+      "file": "symbolic-repair-three-arm-qwen3b.json",
+      "runtime_sha256": "58eda0bf989023f9df066469d21e1dacade41532b8e8c7f62a0861529e870ccc",
+      "lf_sha256": "99192ba60b87ab2b38309883b1f956169ffed6820b8ce2da160dad18624a23cc",
+      "completed_arms": 25,
+      "completed_calls": 33,
+      "known_tokens": 8666
+    },
+    {
+      "file": "symbolic-repair-three-arm-qwen3b-recovered.json",
+      "runtime_sha256": "6b50f9a3c56420a5dcba04ff9b58cf4dd18c0e3d58b7e75fae89b97ff7e2508d",
+      "lf_sha256": "6b50f9a3c56420a5dcba04ff9b58cf4dd18c0e3d58b7e75fae89b97ff7e2508d",
+      "completed_arms": 25,
+      "completed_calls": 33,
+      "known_tokens": 8666
+    },
+    {
+      "file": "symbolic-repair-three-arm-qwen3b-isolated.json",
+      "runtime_sha256": "40dc27d42b049ef18709de5e7d5a3cde05f7637978609437b1fc952c3e6e6e81",
+      "lf_sha256": "40dc27d42b049ef18709de5e7d5a3cde05f7637978609437b1fc952c3e6e6e81",
+      "completed_arms": 26,
+      "completed_calls": 34,
+      "known_tokens": 8877
+    }
+  ],
+  "limitations": "Snapshots inherit the same completed calls and must not be summed as independent experiments. Known totals exclude two timed-out requests with unreturned usage. Byte hashes do not establish benchmark validity or model correctness."
+}

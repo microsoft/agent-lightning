@@ -118,6 +118,24 @@ def test_recovery_reuses_completed_arms_and_preserves_unknown_usage(
     assert not list(output.parent.glob(".*.tmp"))
 
 
+def test_recovery_records_distinct_raw_but_equivalent_normalized_newline_hashes(
+    study: tuple[Path, dict[str, Any], list[str]],
+) -> None:
+    source, prior, _ = study
+    lf = (json.dumps(prior, indent=2) + "\n").encode("utf-8")
+    crlf = lf.replace(b"\n", b"\r\n")
+    source.write_bytes(lf)
+    _, lf_recovery = benchmark.resume_report(source, prior)
+    assert source.read_bytes() == lf
+    source.write_bytes(crlf)
+    _, crlf_recovery = benchmark.resume_report(source, prior)
+    assert source.read_bytes() == crlf
+    assert lf_recovery["source_sha256"] == hashlib.sha256(lf).hexdigest()
+    assert crlf_recovery["source_sha256"] == hashlib.sha256(crlf).hexdigest()
+    assert lf_recovery["source_sha256"] != crlf_recovery["source_sha256"]
+    assert lf_recovery["source_lf_sha256"] == crlf_recovery["source_lf_sha256"] == hashlib.sha256(lf).hexdigest()
+
+
 @pytest.mark.parametrize(
     "field",
     ["model", "ollama", "image", "image_id", "compilers", "budget", "task_manifest_sha256", "arms"],
