@@ -2,6 +2,7 @@
   "schema_version": 1,
   "source_report": "symbolic-repair-three-arm-qwen3b.json",
   "source_report_sha256": "58eda0bf989023f9df066469d21e1dacade41532b8e8c7f62a0861529e870ccc",
+  "source_report_lf_sha256": "99192ba60b87ab2b38309883b1f956169ffed6820b8ce2da160dad18624a23cc",
   "selection": "Every compile-phase feedback section embedded in a completed raw-arm attempt prompt, in report order.",
   "selector": "examples.swe_smith.repair_diagnostics.compact_diagnostics",
   "character_limit": 2000,

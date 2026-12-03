@@ -716,6 +716,7 @@ def resume_report(
     recovery: dict[str, object] = {
         "source": str(path),
         "source_sha256": hashlib.sha256(source).hexdigest(),
+        "source_lf_sha256": hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest(),
         "intervention": "Explicit recovery of an interrupted study; not an independent clean run.",
         "prior_error": error,
         "prior_in_progress": partial,

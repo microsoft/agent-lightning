@@ -418,6 +418,15 @@ execution order and introduces an intervention; these results are not a
 clean replication, a no-feedback efficacy estimate, or evidence that the new
 standalone diagnostic selector improves model repairs.
 
+Git may normalize Windows CRLF line endings. The
+[evidence provenance manifest](../examples/swe_smith/results/repair-evidence-provenance.json)
+therefore records both execution-time raw-byte and LF-normalized hashes for
+all three snapshots. Verify the LF-normalized hash after checkout; the raw
+hash remains an execution-time fact rather than a portable checkout hash.
+The archived reports are not rewritten to update their provenance. Recovery
+snapshots inherit prior completed calls and **must not be summed as separate
+experiments**.
+
 #### Historical recorded local-model experiment
 
 The following is the **historical six-task, two-arm experiment**, predating the
