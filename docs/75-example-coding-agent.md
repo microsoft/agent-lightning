@@ -253,7 +253,48 @@ paired regressions**. Server-reported tokens are not billed cost or actual GPU
 work saved, and repeated temperature-zero trials are not independent samples.
 No general token-efficiency or coding-quality claim follows from this fixture.
 
-#### Recorded local-model experiment
+#### Interrupted three-arm experiment
+
+The [three-arm Qwen 3B report](../examples/swe_smith/results/symbolic-repair-three-arm-qwen3b.json)
+records a real CPU-only `qwen2.5-coder:3b` run over the current nine-task
+manifest. It used one trial, at most two calls per arm, 512 output tokens per
+call, and an 8,192-token aggregate budget per arm. The study **did not
+complete**: the first no-feedback request for the final `java-wide-product`
+task timed out after 600 seconds without returned usage. The raw arm for that
+task was not started. The timeout was not retried or assigned zero tokens.
+
+The unchanged checkpoint retains 25 completed arms and 33 calls with measured
+usage: **8,666 known prompt-plus-completion tokens**, plus unknown usage for
+the timed-out request. Its task-manifest hash, all returned usage totals,
+per-call bounds, and per-arm budgets were independently recomputed. The
+summary function correctly rejects the incomplete full study.
+
+For transparency only, the eight task groups completed before the interrupted
+final task have the following descriptive results:
+
+| Arm | Held-out successes | Prompt tokens | Completion tokens | Known total |
+|---|---:|---:|---:|---:|
+| No feedback | 6/8 | 2,610 | 978 | 3,588 |
+| Raw | 6/8 | 2,193 | 369 | 2,562 |
+| Compact | 7/8 | 1,921 | 385 | 2,306 |
+
+These are **completion-selected, potentially biased subset statistics**, not a
+completed nine-task comparison or an effectiveness claim. The final task's
+completed compact arm failed held-out evaluation and used another 210 known
+tokens; that failure remains in the report rather than being dropped.
+Repeated trials, multiple model families, and independent real-repository
+tasks were not evaluated.
+
+Feedback did not guarantee correctness: raw feedback stopped on public success
+but failed held-out evaluation for `java-wide-sum`; all three `rust-absolute`
+arms passed public checks yet failed held-out evaluation. This illustrates why
+compiler/public-test success must not be reported as task resolution.
+
+Azure inference was not performed because a writable authorized scope and
+budget could not be established. These are local CPU measurements, not hosted
+model results or a statement of total inference cost.
+
+#### Historical recorded local-model experiment
 
 The following is the **historical six-task, two-arm experiment**, predating the
 three-arm controller and expanded task manifest above. Its totals must not be
