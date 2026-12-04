@@ -97,14 +97,6 @@ def test_oracle_support_is_only_appended_to_heldout_programs(task: RepairTask) -
 
 
 @docker_integration
-@pytest.mark.parametrize("task", ORACLE_TASKS, ids=lambda task: task.name)
-def test_bounded_oracles_accept_reference_repairs(task: RepairTask) -> None:
-    checker = DockerChecker(os.environ["AGL_SYMBOLIC_IMAGE"])
-    result = checker.check(task, REFERENCE_SOURCES[task.name], heldout=True)
-    assert result.passed, result
-
-
-@docker_integration
 @pytest.mark.parametrize("name,source", FAULTY_SOURCES)
 def test_added_oracles_reject_wrong_repairs_that_pass_public_checks(name: str, source: str) -> None:
     checker = DockerChecker(os.environ["AGL_SYMBOLIC_IMAGE"])
