@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "source_report": "symbolic-repair-three-arm-qwen3b.json",
+  "source_report_sha256": "58eda0bf989023f9df066469d21e1dacade41532b8e8c7f62a0861529e870ccc",
+  "source_report_lf_sha256": "99192ba60b87ab2b38309883b1f956169ffed6820b8ce2da160dad18624a23cc",
+  "selection": "Every compile-phase feedback section embedded in a completed raw-arm attempt prompt, in report order.",
+  "selector": "examples.swe_smith.repair_diagnostics.compact_diagnostics",
+  "character_limit": 2000,
+  "primary_error_definition": "Distinct lines matching error: or error[CODE]: within each example, excluding Rust error: aborting due to ... summary lines.",
+  "examples": 8,
+  "raw_characters": 3666,
+  "selected_characters": 3018,
+  "primary_error_lines": 12,
+  "exact_primary_error_lines_retained": 12,
+  "redundant_aborting_summary_lines_omitted": 3,
+  "rows": [
+    {"task": "cpp-clamp", "raw_characters": 381, "selected_characters": 325, "primary_errors": 2, "retained": 2},
+    {"task": "cpp-distinct", "raw_characters": 899, "selected_characters": 757, "primary_errors": 3, "retained": 3},
+    {"task": "rust-first", "raw_characters": 506, "selected_characters": 402, "primary_errors": 1, "retained": 1},
+    {"task": "rust-owned", "raw_characters": 699, "selected_characters": 535, "primary_errors": 2, "retained": 2},
+    {"task": "java-wide-sum", "raw_characters": 230, "selected_characters": 226, "primary_errors": 1, "retained": 1},
+    {"task": "java-sorted-copy", "raw_characters": 160, "selected_characters": 156, "primary_errors": 1, "retained": 1},
+    {"task": "cpp-wide-total", "raw_characters": 257, "selected_characters": 187, "primary_errors": 1, "retained": 1},
+    {"task": "rust-absolute", "raw_characters": 534, "selected_characters": 430, "primary_errors": 1, "retained": 1}
+  ],
+  "limitations": "Offline text-selection measurements on the existing development corpus. No new model calls, unseen-corpus validation, tokenizer measurements, repair-quality evaluation, or token/cost savings claim."
+}

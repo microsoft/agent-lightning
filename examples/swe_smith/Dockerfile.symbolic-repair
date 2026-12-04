@@ -1,0 +1,21 @@
+FROM ubuntu:24.04 AS checker
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 g++ rustc openjdk-21-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY examples/swe_smith/compiler_check.py /opt/compiler_check.py
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /work
+USER 65534:65534
+ENTRYPOINT ["python3", "/opt/compiler_check.py"]
+
+FROM checker AS validation
+USER root
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pytest git docker.io \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /repo
+ENTRYPOINT []
+
+FROM checker AS runtime
