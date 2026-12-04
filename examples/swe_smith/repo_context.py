@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
 import re
 import subprocess
@@ -23,11 +24,36 @@ class Symbol:
     kind: str
 
 
-@dataclass
+@dataclass(frozen=True)
 class Module:
     path: str
-    tree: ast.Module
-    symbols: list[Symbol]
+    symbols: tuple[Symbol, ...]
+    imports: frozenset[str]
+
+
+class ContextIndex:
+    """Reuse immutable syntax facts for byte-identical tracked sources.
+
+    Keep one index per repository in a long-lived agent. Every query still
+    reads tracked source bytes and rebuilds edges against the current file set;
+    no mtime-based freshness assumption or model/tool-result caching is used.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve(strict=True)
+        self._sources: dict[str, tuple[bytes, Module]] = {}
+
+    def _read(self, path: str) -> Module:
+        source = (self.root / path).read_bytes()
+        cached = self._sources.get(path)
+        if cached is not None and cached[0] == source:
+            return cached[1]
+        module = _parse_source(path, source)
+        self._sources[path] = source, module
+        return module
+
+    def _retain(self, paths: set[str]) -> None:
+        self._sources = {path: value for path, value in self._sources.items() if path in paths}
 
 
 def _symbols(body: list[ast.stmt], prefix: str = "") -> list[Symbol]:
@@ -50,10 +76,10 @@ def _module_name(path: str) -> str:
     return ".".join(parts)
 
 
-def _imports(name: str, module: Module, names: set[str]) -> set[str]:
+def _import_candidates(name: str, path: str, tree: ast.Module) -> frozenset[str]:
     dependencies: set[str] = set()
-    package = name.split(".") if Path(module.path).stem == "__init__" else name.split(".")[:-1]
-    for node in ast.walk(module.tree):
+    package = name.split(".") if Path(path).stem == "__init__" else name.split(".")[:-1]
+    for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             candidates = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -72,22 +98,34 @@ def _imports(name: str, module: Module, names: set[str]) -> set[str]:
             parts = candidate.split(".")
             for end in range(1, len(parts) + 1):
                 target = ".".join(parts[:end])
-                if target in names and target != name:
+                if target != name:
                     dependencies.add(target)
-    return dependencies
+    return frozenset(dependencies)
 
 
-def select_context(root: Path, query: str, *, hops: int = 1, max_files: int = 8) -> list[tuple[Module, str]]:
+def _parse_source(path: str, source: bytes) -> Module:
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
+    tree = ast.parse(source.decode(encoding), filename=path)
+    return Module(path, tuple(_symbols(tree.body)), _import_candidates(_module_name(path), path, tree))
+
+
+def select_context(
+    root: Path, query: str, *, hops: int = 1, max_files: int = 8, index: ContextIndex | None = None
+) -> list[tuple[Module, str]]:
     """Rank symbol/path matches, then breadth-first expand local import edges.
 
     Only tracked Python sources are read. Tests, hidden paths, and symlinks are
     excluded so this tool does not expose held-out test content or follow links.
+    An optional repository-bound index reuses syntax facts only for unchanged
+    bytes. Tracking, filtering, graph edges, and ranking are refreshed each call.
     """
     if not query.strip():
         raise ValueError("query must not be empty")
     if hops < 0 or max_files < 1:
         raise ValueError("hops must be nonnegative and max_files must be positive")
     root = root.resolve(strict=True)
+    if index is not None and index.root != root:
+        raise ValueError("index must belong to the requested repository root")
     repository = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
         check=True,
@@ -113,12 +151,12 @@ def select_context(root: Path, query: str, *, hops: int = 1, max_files: int = 8)
         source = root / relative
         if any((root / Path(*relative.parts[:end])).is_symlink() for end in range(1, len(relative.parts) + 1)):
             continue
-        with tokenize.open(source) as stream:
-            tree = ast.parse(stream.read(), filename=path)
         name = _module_name(path)
         if name in modules:
             raise ValueError(f"ambiguous module {name!r}: {modules[name].path} and {path}")
-        modules[name] = Module(path, tree, _symbols(tree.body))
+        modules[name] = index._read(path) if index is not None else _parse_source(path, source.read_bytes())
+    if index is not None:
+        index._retain({module.path for module in modules.values()})
 
     terms = set(re.findall(r"[a-z_]\w*", query.casefold()))
     scores: dict[str, int] = {}
@@ -131,7 +169,8 @@ def select_context(root: Path, query: str, *, hops: int = 1, max_files: int = 8)
     if not seeds:
         raise ValueError("no tracked Python symbols or paths match the query")
 
-    dependencies = {name: _imports(name, module, set(modules)) for name, module in modules.items()}
+    names = set(modules)
+    dependencies = {name: module.imports & names for name, module in modules.items()}
     dependents: dict[str, set[str]] = {name: set() for name in modules}
     for name, targets in dependencies.items():
         for target in targets:
