@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -137,3 +139,70 @@ def test_recursive_expansion_respects_each_hop_and_terminates_cycles(tmp_path: P
         "leaf.py",
     ]
     assert len(repo_context.select_context(root, "repair", hops=100)) == 3
+
+
+def test_index_reuses_unchanged_syntax_but_invalidates_same_size_same_mtime_edits(tmp_path: Path) -> None:
+    root = _repository(
+        tmp_path, {"entry.py": "import helper\ndef repair(): pass\n", "helper.py": "def helper(): pass\n"}
+    )
+    index = repo_context.ContextIndex(root)
+    with patch.object(repo_context.ast, "parse", wraps=repo_context.ast.parse) as parse:
+        original = repo_context.select_context(root, "repair", index=index)
+        assert parse.call_count == 2
+        assert repo_context.select_context(root, "repair", index=index) == original
+        assert parse.call_count == 2
+        source = root / "entry.py"
+        timestamp = source.stat()
+        source.write_text("import helper\ndef adjust(): pass\n", encoding="utf-8")
+        os.utime(source, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns))
+        updated = repo_context.select_context(root, "adjust", index=index)
+        assert parse.call_count == 3
+    assert updated == repo_context.select_context(root, "adjust")
+    assert updated[0][0].symbols[0].name == "adjust"
+    with pytest.raises(ValueError, match="no tracked Python"):
+        repo_context.select_context(root, "repair", index=index)
+
+
+def test_index_refreshes_edges_when_targets_are_added_untracked_or_changed(tmp_path: Path) -> None:
+    root = _repository(tmp_path, {"entry.py": "import helper\ndef repair(): pass\n"})
+    index = repo_context.ContextIndex(root)
+    assert len(repo_context.select_context(root, "repair", index=index)) == 1
+    helper = root / "helper.py"
+    helper.write_text("def helper(): pass\n", encoding="utf-8")
+    assert len(repo_context.select_context(root, "repair", index=index)) == 1
+    subprocess.run(["git", "-C", str(root), "add", "helper.py"], check=True)
+    assert [m.path for m, _ in repo_context.select_context(root, "repair", index=index)] == ["entry.py", "helper.py"]
+    (root / "entry.py").write_text("def repair(): pass\n", encoding="utf-8")
+    assert len(repo_context.select_context(root, "repair", index=index)) == 1
+    (root / "entry.py").write_text("import helper\ndef repair(): pass\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "rm", "--cached", "-q", "helper.py"], check=True)
+    assert len(repo_context.select_context(root, "repair", index=index)) == 1
+    subprocess.run(["git", "-C", str(root), "add", "helper.py"], check=True)
+    assert repo_context.select_context(root, "repair", index=index) == repo_context.select_context(root, "repair")
+
+
+def test_index_does_not_hide_source_errors_or_cross_repository_roots(tmp_path: Path) -> None:
+    root = _repository(tmp_path / "first", {"entry.py": "def repair(): pass\n"})
+    other = _repository(tmp_path / "second", {"entry.py": "def repair(): pass\n"})
+    index = repo_context.ContextIndex(root)
+    repo_context.select_context(root, "repair", index=index)
+    with pytest.raises(ValueError, match="index must belong"):
+        repo_context.select_context(other, "repair", index=index)
+    (root / "entry.py").write_text("def broken(", encoding="utf-8")
+    with pytest.raises(SyntaxError):
+        repo_context.select_context(root, "repair", index=index)
+    (root / "entry.py").unlink()
+    with pytest.raises(FileNotFoundError):
+        repo_context.select_context(root, "repair", index=index)
+
+
+def test_index_preserves_declared_source_encoding_and_excludes_new_test_files(tmp_path: Path) -> None:
+    root = _repository(tmp_path, {"entry.py": "def repair(): pass\n"})
+    source = b"# coding: latin-1\nimport helper\ndef repair(): return 'caf\xe9'\n"
+    (root / "entry.py").write_bytes(source)
+    index = repo_context.ContextIndex(root)
+    original = repo_context.select_context(root, "repair", index=index)
+    (root / "tests").mkdir()
+    (root / "tests" / "test_hidden.py").write_text("def broken(", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    assert repo_context.select_context(root, "repair", index=index) == original
