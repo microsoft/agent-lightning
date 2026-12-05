@@ -15,6 +15,7 @@ import asyncio
 import json
 import time
 from collections import deque
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import httpx
@@ -33,11 +34,24 @@ log = structlog.get_logger()
 
 MANAGED_BY_SELECTOR = "app.kubernetes.io/managed-by=agentlightning"
 JOB_CREATION_WINDOW_SECONDS = 60
+STARTUP_TIMEOUT_ANNOTATION = "agentlightning/startup-timeout-seconds"
+STARTUP_COMPLETE_ANNOTATION = "agentlightning/startup-complete"
 
 
 def build_job_name(rollout_id: str) -> str:
     """Deterministic Job name from rollout ID."""
     return f"agl-rollout-{rollout_id}"
+
+
+def _job_failure_message(job: dict[str, Any], condition: dict[str, Any]) -> str:
+    reason = condition.get("reason", "Unknown")
+    timeout = job.get("metadata", {}).get("annotations", {}).get(STARTUP_TIMEOUT_ANNOTATION)
+    if reason == "DeadlineExceeded" and timeout:
+        reason = f"StartupDeadlineExceeded ({timeout}s)"
+    message = f"Job failed: {reason}"
+    if condition.get("message"):
+        message += f" — {condition['message']}"
+    return message
 
 
 def build_job_spec(rollout: Rollout, controller_config: DictConfig) -> dict[str, Any]:
@@ -114,6 +128,10 @@ class K8sReconciler:
         self._config = config
         self._runner_config = config.k8s_runner
         self._namespace = str(self._runner_config.namespace)
+        timeout = self._runner_config.get("startup_timeout_seconds", 0)
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 0:
+            raise ValueError("k8s_runner.startup_timeout_seconds must be a non-negative integer")
+        self._startup_timeout_seconds = timeout
         self._k8s_api: Any | None = None
         self._stop = asyncio.Event()
         self._job_creation_timestamps: deque[float] = deque()
@@ -198,11 +216,7 @@ class K8sReconciler:
                     state = RolloutState.SUCCEEDED
                     break
                 if condition.get("type") == "Failed":
-                    reason = condition.get("reason", "Unknown")
-                    message = condition.get("message", "")
-                    error_message = f"Job failed: {reason}"
-                    if message:
-                        error_message += f" — {message}"
+                    error_message = _job_failure_message(job, condition)
                     state = RolloutState.FAILED
                     break
 
@@ -210,9 +224,13 @@ class K8sReconciler:
                 state = RolloutState.SUCCEEDED
             elif state is None and job_status.get("failed", 0) > 0:
                 state = RolloutState.FAILED
-                error_message = "Job failed"
+                if job.get("metadata", {}).get("annotations", {}).get(STARTUP_TIMEOUT_ANNOTATION):
+                    error_message = _job_failure_message(job, {"reason": "DeadlineExceeded"})
+                else:
+                    error_message = "Job failed"
 
             if state is None:
+                await self._enforce_startup_timeout(job)
                 if rollout.status.state == RolloutState.QUEUING:
                     await self._patch_status(
                         rollout.rollout_id,
@@ -237,6 +255,57 @@ class K8sReconciler:
                 k8s_job_name=job_name,
                 last_attempt_id=attempt_id,
                 error_message=error_message,
+            )
+
+    async def _enforce_startup_timeout(self, job: dict[str, Any]) -> None:
+        """Ask Kubernetes to terminate an expired Job whose Pods never started."""
+        spec = job.get("spec", {})
+        annotations = job["metadata"].get("annotations", {})
+        start_time = job.get("status", {}).get("startTime")
+        if (
+            not self._startup_timeout_seconds
+            or not start_time
+            or spec.get("suspend")
+            or spec.get("activeDeadlineSeconds") == 1
+            or annotations.get(STARTUP_COMPLETE_ANNOTATION) == "true"
+        ):
+            return
+        elapsed = (datetime.now(UTC) - datetime.fromisoformat(start_time)).total_seconds()
+
+        api = await self._get_k8s_api()
+        uid = job["metadata"]["uid"]
+        started = False
+        async for pod in k8s_objects.Pod.async_list(
+            namespace=self._namespace,
+            label_selector=spec.get("selector", {}).get("matchLabels", {}),
+            api=api,
+        ):
+            raw = cast(k8s_objects.Pod, pod).raw
+            owned = any(owner.get("uid") == uid for owner in raw.get("metadata", {}).get("ownerReferences", []))
+            if owned and raw.get("status", {}).get("phase") in {"Running", "Succeeded", "Failed"}:
+                started = True
+                break
+        if not started and elapsed < self._startup_timeout_seconds:
+            return
+
+        annotations = dict(annotations)
+        if started:
+            annotations[STARTUP_COMPLETE_ANNOTATION] = "true"
+        else:
+            annotations[STARTUP_TIMEOUT_ANNOTATION] = str(self._startup_timeout_seconds)
+        patch = [
+            {"op": "test", "path": "/metadata/resourceVersion", "value": job["metadata"]["resourceVersion"]},
+            {"op": "add", "path": "/metadata/annotations", "value": annotations},
+        ]
+        if not started:
+            patch.append({"op": "add", "path": "/spec/activeDeadlineSeconds", "value": 1})
+        # A version test prevents acting on a Job changed since the reconcile snapshot.
+        await k8s_objects.Job(job, api=api).async_patch(patch, type="json")
+        if not started:
+            log.warning(
+                "Job startup deadline exceeded",
+                job_name=job["metadata"]["name"],
+                timeout_seconds=self._startup_timeout_seconds,
             )
 
     async def _create_job(self, rollout: Rollout) -> None:
@@ -332,10 +401,7 @@ class K8sReconciler:
                 return
             elif cond_type == "Failed":
                 reason = condition.get("reason", "Unknown")
-                message = condition.get("message", "")
-                error_msg = f"Job failed: {reason}"
-                if message:
-                    error_msg += f" — {message}"
+                error_msg = _job_failure_message(job, condition)
                 log.info("Job failed", rollout_id=rollout_id, last_attempt_id=attempt_id, reason=reason)
                 await self._patch_status(
                     rollout_id,
