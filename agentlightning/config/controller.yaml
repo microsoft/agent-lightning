@@ -13,6 +13,7 @@ k8s_runner:
   ttl_after_finished: 1200
   max_jobs_per_minute: 100
   poll_interval: 5
+  startup_timeout_seconds: 0
 
 local_runner:
   maximum_size: 50
