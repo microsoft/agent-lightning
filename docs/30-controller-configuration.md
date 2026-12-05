@@ -19,6 +19,7 @@ k8s_runner:
   ttl_after_finished: 1200
   max_jobs_per_minute: 100
   poll_interval: 5
+  startup_timeout_seconds: 0
 
 local_runner:
   maximum_size: 50
@@ -72,8 +73,29 @@ The K8s runner provides settings that limit Job creation and clean up completed 
 |---|---:|---|
 | `k8s_runner.max_jobs_per_minute` | `100` | Maximum number of Kubernetes Jobs the Controller can create per minute. |
 | `k8s_runner.ttl_after_finished` | `1200` | Number of seconds a completed Job is retained before Kubernetes removes it automatically. |
+| `k8s_runner.startup_timeout_seconds` | `0` | Opt-in deadline for Jobs whose Pods have not left `Pending`. A non-negative integer; `0` disables it. |
 
 `max_jobs_per_minute` prevents the Controller from creating too many Jobs in a short period. `ttl_after_finished` prevents completed Jobs from accumulating and overloading the Kubernetes API server.
+
+Set `k8s_runner.startup_timeout_seconds=300`, for example, to bound time spent
+waiting for scheduling, image pulls, or init containers independently of the
+longer rollout timeout. The timer starts at the Kubernetes Job's `status.startTime`;
+suspended Jobs are ignored, and Kubernetes resets that time on resume.
+At each reconciliation, an expired Job is eligible only if none of its owned
+Pods is `Running`, `Succeeded`, or `Failed`. When the Controller observes such a
+Pod, it records a startup-complete annotation on the Job. That Job retains its
+existing rollout deadline across Controller restarts and Pod replacement, even
+if readiness probes are failing.
+
+The Controller shortens an eligible Job's `activeDeadlineSeconds` to one second.
+Kubernetes then terminates its Pods, emits the normal Job failure condition, and
+performs TTL cleanup. The rollout reports `StartupDeadlineExceeded`, including
+the configured startup timeout. API errors are logged and retried on subsequent
+reconciliations. Detection is limited by `poll_interval` and Kubernetes controller
+latency; this is not an exact wall-clock kill guarantee. A Pod can start between
+the Controller's Pod query and deadline update, so allow ample startup headroom.
+When disabled, no additional Pod queries or Job updates are made. Enabling this
+feature requires permission to list Pods and patch Jobs in the configured namespace.
 
 ## Local runner limits
 

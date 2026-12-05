@@ -25,6 +25,86 @@ def test_healthz(client: TestClient):
     assert client.get("/healthz").json() == {"status": "ok"}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("completion", ["watch", "reconcile", "failed-pod-count"])
+async def test_k8s_startup_timeout_reaches_terminal_rollout(app, auth_headers, monkeypatch, completion):
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock, MagicMock
+
+    from omegaconf import OmegaConf
+
+    from agentlightning.client import AgentLightningAsyncClient
+    from agentlightning.controller.k8s_reconciler import K8sReconciler, k8s_objects
+
+    async with AgentLightningAsyncClient(
+        base_url="http://server", transport=httpx.ASGITransport(app=app), headers=auth_headers
+    ) as api:
+        created = await api.post("/api/rollouts", json=[{"rollout_id": "startup-test", "input": {"data_id": "sample"}}])
+        assert created.status_code == 201
+        job = {
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {
+                "name": "agl-rollout-startup-test",
+                "namespace": "default",
+                "uid": "job-uid",
+                "resourceVersion": "1",
+                "labels": {"agentlightning/rollout-id": "startup-test"},
+            },
+            "spec": {
+                "activeDeadlineSeconds": 3600,
+                "selector": {"matchLabels": {"job-name": "agl-rollout-startup-test"}},
+            },
+            "status": {"startTime": (datetime.now(UTC) - timedelta(seconds=120)).isoformat()},
+        }
+
+        async def list_jobs(**kwargs):
+            yield MagicMock(raw=job)
+
+        async def list_pods(**kwargs):
+            yield MagicMock(raw={"metadata": {"ownerReferences": [{"uid": "job-uid"}]}, "status": {"phase": "Pending"}})
+
+        monkeypatch.setattr(k8s_objects.Job, "async_list", list_jobs)
+        monkeypatch.setattr(k8s_objects.Pod, "async_list", list_pods)
+        patch = AsyncMock()
+        monkeypatch.setattr(k8s_objects.Job, "async_patch", patch)
+        controller = K8sReconciler(
+            api,
+            OmegaConf.create({"k8s_runner": {"namespace": "default", "startup_timeout_seconds": 60}}),
+        )
+        controller._k8s_api = MagicMock()
+
+        await controller._reconcile_once()
+
+        detail = await api.get("/api/rollouts/startup-test")
+        assert detail.json()["rollout"]["status"]["state"] == "running"
+        assert patch.await_args is not None
+        job["metadata"]["annotations"] = next(
+            op["value"] for op in patch.await_args.args[0] if op["path"] == "/metadata/annotations"
+        )
+        job["status"]["conditions"] = [
+            {"type": "Failed", "status": "True", "reason": "DeadlineExceeded", "message": "Job was active too long"}
+        ]
+        if completion == "watch":
+            await controller._handle_job_event(job)
+        else:
+            if completion == "failed-pod-count":
+                job["status"] = {"failed": 1}
+            await controller._reconcile_once()
+
+        detail = await api.get("/api/rollouts/startup-test")
+        status = detail.json()["rollout"]["status"]
+        assert status["state"] == "failed"
+        expected_error = "Job failed: StartupDeadlineExceeded (60s)"
+        if completion != "failed-pod-count":
+            expected_error += " — Job was active too long"
+        assert status["error_message"] == expected_error
+        terminal = await api.get("/api/rollouts/terminal")
+        assert terminal.json()["items"] == [
+            {"rollout_id": "startup-test", "state": "failed", "data_id": "sample", "is_train": True}
+        ]
+
+
 @pytest.mark.parametrize("timeout", [300, 3600])
 def test_upstream_timeout_is_applied(server_config, timeout):
     from agentlightning.server.app import create_app
