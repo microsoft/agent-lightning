@@ -11,6 +11,8 @@ import random
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -212,13 +214,29 @@ async def _send_upstream_with_retries(
             url=url,
             attempt_index=attempt_index,
             reason=f"status {response.status_code}",
+            retry_after=response.headers.get("Retry-After"),
         )
 
     raise HTTPException(status_code=502, detail="Upstream model server request failed")
 
 
-async def _sleep_before_retry(*, url: str, attempt_index: int, reason: str) -> None:
+async def _sleep_before_retry(*, url: str, attempt_index: int, reason: str, retry_after: str | None = None) -> None:
+    """Keep jittered backoff, respecting an upstream Retry-After as a minimum."""
     delay = _retry_delay_seconds(attempt_index)
+    if retry_after is not None:
+        try:
+            if retry_after.isascii() and retry_after.isdecimal():
+                minimum_delay = float(retry_after)
+                if not minimum_delay < float("inf"):
+                    raise ValueError("Retry-After is too large")
+            else:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=UTC)
+                minimum_delay = (retry_at - datetime.now(UTC)).total_seconds()
+            delay = max(delay, minimum_delay)
+        except (ValueError, TypeError, OverflowError):
+            log.warning("Ignoring invalid upstream Retry-After", url=url, retry_after=retry_after)
     log.warning(
         "Retrying upstream request",
         url=url,
