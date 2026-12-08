@@ -22,7 +22,7 @@ import kr8s
 import kr8s.asyncio
 import structlog
 import yaml
-from jinja2 import Environment
+from jinja2.sandbox import SandboxedEnvironment
 from kr8s.asyncio import objects as k8s_objects
 from omegaconf import DictConfig
 
@@ -46,7 +46,7 @@ def build_job_spec(rollout: Rollout, controller_config: DictConfig) -> dict[str,
     if not template:
         raise ValueError("invalid rollout config: missing config.k8s.job_template")
 
-    env = Environment()
+    env = SandboxedEnvironment()
     env.filters["yaml_escape"] = lambda value: json.dumps(str(value), ensure_ascii=True)
     rendered = env.from_string(template).render(
         job_name=build_job_name(rollout.rollout_id),
