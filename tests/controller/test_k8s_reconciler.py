@@ -3,7 +3,7 @@
 """Unit tests for controller manifests; no cluster or GPU is required."""
 
 import pytest
-from jinja2.sandbox import SecurityError
+from jinja2.exceptions import SecurityError
 from omegaconf import OmegaConf
 
 from agentlightning.controller.k8s_reconciler import MANAGED_BY_SELECTOR, build_job_spec
