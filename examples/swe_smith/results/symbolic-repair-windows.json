@@ -1,0 +1,903 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.16",
+  "model": "qwen2.5-coder:1.5b",
+  "ollama": {
+    "version": "0.13.0"
+  },
+  "model_inventory": {
+    "models": [
+      {
+        "name": "deepseek-coder:1.3b",
+        "model": "deepseek-coder:1.3b",
+        "modified_at": "2026-11-22T06:53:05.826456851Z",
+        "size": 776080839,
+        "digest": "3ddd2d3fc8d2b5fe039d18f859271132fd9c7960ef0be1864984442dc2a915d3",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "llama",
+          "families": [
+            "llama"
+          ],
+          "parameter_size": "1B",
+          "quantization_level": "Q4_0"
+        }
+      },
+      {
+        "name": "qwen2.5-coder:7b",
+        "model": "qwen2.5-coder:7b",
+        "modified_at": "2026-11-22T06:50:35.404953244Z",
+        "size": 4683087561,
+        "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen2",
+          "families": [
+            "qwen2"
+          ],
+          "parameter_size": "7.6B",
+          "quantization_level": "Q4_K_M"
+        }
+      },
+      {
+        "name": "qwen2.5-coder:3b",
+        "model": "qwen2.5-coder:3b",
+        "modified_at": "2026-11-22T06:38:56.769966865Z",
+        "size": 1929912626,
+        "digest": "f72c60cabf6237b07f6e632b2c48d533cef25eda2efbd34bed21c5e9c01e6225",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen2",
+          "families": [
+            "qwen2"
+          ],
+          "parameter_size": "3.1B",
+          "quantization_level": "Q4_K_M"
+        }
+      },
+      {
+        "name": "qwen2.5-coder:1.5b",
+        "model": "qwen2.5-coder:1.5b",
+        "modified_at": "2026-11-22T05:24:20.181158371Z",
+        "size": 986062089,
+        "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen2",
+          "families": [
+            "qwen2"
+          ],
+          "parameter_size": "1.5B",
+          "quantization_level": "Q4_K_M"
+        }
+      }
+    ]
+  },
+  "image": "agl-symbolic-repair:ubuntu24",
+  "image_id": "sha256:27e8c7f07fde2fe3a29b2b025e3fab4929eb0bc146b99b38d3d05f78436edbd9",
+  "compilers": {
+    "cpp": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "rust": "rustc 1.75.0 (82e1608df 2023-12-21) (built from a source tarball)",
+    "java": "javac 21.0.13.1"
+  },
+  "budget": {
+    "trials": 2,
+    "max_attempts": 3,
+    "max_output_tokens_per_call": 512,
+    "context_window": 4096,
+    "cpu_threads": 4,
+    "request_timeout_seconds": 600
+  },
+  "limitations": "Six synthetic compiler-error repairs, not a representative benchmark. Both arms use the same checker; only diagnostic verbosity differs. Server-reported tokens are not billed cost. Repeated temperature-zero trials are not independent samples. Behavioral checks are not proofs; generated code can subvert a harness. Docker is defense in depth, not a hostile-code security boundary.",
+  "runs": [
+    {
+      "task": "cpp-clamp",
+      "language": "cpp",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int clamp_value(int value, int lower, int upper). Return value clamped to the inclusive bounds. Assume lower <= upper. Preserve the signature. Include needed headers. Do not define main.\nCurrent source:\nint clamp_value(int value, int lower, int upper) {\n    return std::max(lower, std::min(value, upper));\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp: In function \u2018int clamp_value(int, int, int)\u2019:\nsolution.cpp:2:17: error: \u2018max\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                 ^~~\nsolution.cpp:2:33: error: \u2018min\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                                 ^~~\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <algorithm>\n\nint clamp_value(int value, int lower, int upper) {\n    return std::clamp(value, lower, upper);\n}\n",
+          "prompt_tokens": 250,
+          "completion_tokens": 43,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 250,
+      "completion_tokens": 43,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 121.98400000005495
+    },
+    {
+      "task": "cpp-clamp",
+      "language": "cpp",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int clamp_value(int value, int lower, int upper). Return value clamped to the inclusive bounds. Assume lower <= upper. Preserve the signature. Include needed headers. Do not define main.\nCurrent source:\nint clamp_value(int value, int lower, int upper) {\n    return std::max(lower, std::min(value, upper));\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp:2:17: error: \u2018max\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                 ^~~\nsolution.cpp:2:33: error: \u2018min\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                                 ^~~\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <algorithm>\n\nint clamp_value(int value, int lower, int upper) {\n    return std::clamp(value, lower, upper);\n}\n",
+          "prompt_tokens": 233,
+          "completion_tokens": 43,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 233,
+      "completion_tokens": 43,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 103.01500000001397
+    },
+    {
+      "task": "cpp-clamp",
+      "language": "cpp",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int clamp_value(int value, int lower, int upper). Return value clamped to the inclusive bounds. Assume lower <= upper. Preserve the signature. Include needed headers. Do not define main.\nCurrent source:\nint clamp_value(int value, int lower, int upper) {\n    return std::max(lower, std::min(value, upper));\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp:2:17: error: \u2018max\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                 ^~~\nsolution.cpp:2:33: error: \u2018min\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                                 ^~~\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <algorithm>\n\nint clamp_value(int value, int lower, int upper) {\n    return std::clamp(value, lower, upper);\n}\n",
+          "prompt_tokens": 233,
+          "completion_tokens": 43,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 233,
+      "completion_tokens": 43,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 118.43700000003446
+    },
+    {
+      "task": "cpp-clamp",
+      "language": "cpp",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int clamp_value(int value, int lower, int upper). Return value clamped to the inclusive bounds. Assume lower <= upper. Preserve the signature. Include needed headers. Do not define main.\nCurrent source:\nint clamp_value(int value, int lower, int upper) {\n    return std::max(lower, std::min(value, upper));\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp: In function \u2018int clamp_value(int, int, int)\u2019:\nsolution.cpp:2:17: error: \u2018max\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                 ^~~\nsolution.cpp:2:33: error: \u2018min\u2019 is not a member of \u2018std\u2019\n    2 |     return std::max(lower, std::min(value, upper));\n      |                                 ^~~\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <algorithm>\n\nint clamp_value(int value, int lower, int upper) {\n    return std::clamp(value, lower, upper);\n}\n",
+          "prompt_tokens": 250,
+          "completion_tokens": 43,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 250,
+      "completion_tokens": 43,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 163.43699999991804
+    },
+    {
+      "task": "cpp-distinct",
+      "language": "cpp",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int unique_count(const std::vector<int>& values). Return the number of distinct integers, including zero for an empty vector. Do not modify the input. Include needed headers. Do not define main.\nCurrent source:\n#include <vector>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp: In function \u2018int unique_count(const std::vector<int>&)\u2019:\nsolution.cpp:3:10: error: \u2018set\u2019 is not a member of \u2018std\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |          ^~~\nsolution.cpp:2:1: note: \u2018std::set\u2019 is defined in header \u2018<set>\u2019; did you forget to \u2018#include <set>\u2019?\n    1 | #include <vector>\n  +++ |+#include <set>\n    2 | int unique_count(const std::vector<int>& values) {\nsolution.cpp:3:14: error: expected primary-expression before \u2018int\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |              ^~~\nsolution.cpp:4:12: error: \u2018seen\u2019 was not declared in this scope\n    4 |     return seen.size();\n      |            ^~~~\nsolution.cpp:2:42: warning: unused parameter \u2018values\u2019 [-Wunused-parameter]\n    2 | int unique_count(const std::vector<int>& values) {\n      |                  ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <vector>\n#include <set>\n\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n",
+          "prompt_tokens": 403,
+          "completion_tokens": 57,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 403,
+      "completion_tokens": 57,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 171.21900000004098
+    },
+    {
+      "task": "cpp-distinct",
+      "language": "cpp",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int unique_count(const std::vector<int>& values). Return the number of distinct integers, including zero for an empty vector. Do not modify the input. Include needed headers. Do not define main.\nCurrent source:\n#include <vector>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp:3:10: error: \u2018set\u2019 is not a member of \u2018std\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |          ^~~\nsolution.cpp:3:14: error: expected primary-expression before \u2018int\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |              ^~~\nsolution.cpp:4:12: error: \u2018seen\u2019 was not declared in this scope\n    4 |     return seen.size();\n      |            ^~~~\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <vector>\n#include <set>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n",
+          "prompt_tokens": 270,
+          "completion_tokens": 56,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 270,
+      "completion_tokens": 56,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 178.79699999990407
+    },
+    {
+      "task": "cpp-distinct",
+      "language": "cpp",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int unique_count(const std::vector<int>& values). Return the number of distinct integers, including zero for an empty vector. Do not modify the input. Include needed headers. Do not define main.\nCurrent source:\n#include <vector>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp:3:10: error: \u2018set\u2019 is not a member of \u2018std\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |          ^~~\nsolution.cpp:3:14: error: expected primary-expression before \u2018int\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |              ^~~\nsolution.cpp:4:12: error: \u2018seen\u2019 was not declared in this scope\n    4 |     return seen.size();\n      |            ^~~~\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <vector>\n#include <set>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n",
+          "prompt_tokens": 270,
+          "completion_tokens": 56,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 270,
+      "completion_tokens": 56,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 131.625
+    },
+    {
+      "task": "cpp-distinct",
+      "language": "cpp",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: cpp\nTask: Implement int unique_count(const std::vector<int>& values). Return the number of distinct integers, including zero for an empty vector. Do not modify the input. Include needed headers. Do not define main.\nCurrent source:\n#include <vector>\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n\nChecker feedback:\ncompile exit=1\nsolution.cpp: In function \u2018int unique_count(const std::vector<int>&)\u2019:\nsolution.cpp:3:10: error: \u2018set\u2019 is not a member of \u2018std\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |          ^~~\nsolution.cpp:2:1: note: \u2018std::set\u2019 is defined in header \u2018<set>\u2019; did you forget to \u2018#include <set>\u2019?\n    1 | #include <vector>\n  +++ |+#include <set>\n    2 | int unique_count(const std::vector<int>& values) {\nsolution.cpp:3:14: error: expected primary-expression before \u2018int\u2019\n    3 |     std::set<int> seen(values.begin(), values.end());\n      |              ^~~\nsolution.cpp:4:12: error: \u2018seen\u2019 was not declared in this scope\n    4 |     return seen.size();\n      |            ^~~~\nsolution.cpp:2:42: warning: unused parameter \u2018values\u2019 [-Wunused-parameter]\n    2 | int unique_count(const std::vector<int>& values) {\n      |                  ~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "#include <vector>\n#include <set>\n\nint unique_count(const std::vector<int>& values) {\n    std::set<int> seen(values.begin(), values.end());\n    return seen.size();\n}\n",
+          "prompt_tokens": 403,
+          "completion_tokens": 57,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 403,
+      "completion_tokens": 57,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 154.75
+    },
+    {
+      "task": "rust-first",
+      "language": "rust",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn first_or_zero(values: &[i32]) -> i32. Return the first element, or zero when empty. Do not mutate the input or define main.\nCurrent source:\nfn first_or_zero(values: &[i32]) -> i32 {\n    values.first().unwrap_or(&0)\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0308]: mismatched types\n --> solution.rs:2:5\n  |\n1 | fn first_or_zero(values: &[i32]) -> i32 {\n  |                                     --- expected `i32` because of return type\n2 |     values.first().unwrap_or(&0)\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `&i32`\n  |\nhelp: consider dereferencing the borrow\n  |\n2 |     *values.first().unwrap_or(&0)\n  |     +\n\nerror: aborting due to previous error\n\nFor more information about this error, try `rustc --explain E0308`.\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn first_or_zero(values: &[i32]) -> i32 {\n    *values.first().unwrap_or(&0)\n}\n",
+          "prompt_tokens": 282,
+          "completion_tokens": 39,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 282,
+      "completion_tokens": 39,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 270.2970000000205
+    },
+    {
+      "task": "rust-first",
+      "language": "rust",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn first_or_zero(values: &[i32]) -> i32. Return the first element, or zero when empty. Do not mutate the input or define main.\nCurrent source:\nfn first_or_zero(values: &[i32]) -> i32 {\n    values.first().unwrap_or(&0)\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0308]: mismatched types\n --> solution.rs:2:5\n  |\n  |                                     --- expected `i32` because of return type\n2 |     values.first().unwrap_or(&0)\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `&i32`\n  |\nhelp: consider dereferencing the borrow\n  |\n2 |     *values.first().unwrap_or(&0)\nerror: aborting due to previous error\n\nFor more information about this error, try `rustc --explain E0308`.\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn first_or_zero(values: &[i32]) -> i32 {\n    *values.first().unwrap_or(&0)\n}",
+          "prompt_tokens": 260,
+          "completion_tokens": 37,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 260,
+      "completion_tokens": 37,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 151.18700000003446
+    },
+    {
+      "task": "rust-first",
+      "language": "rust",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn first_or_zero(values: &[i32]) -> i32. Return the first element, or zero when empty. Do not mutate the input or define main.\nCurrent source:\nfn first_or_zero(values: &[i32]) -> i32 {\n    values.first().unwrap_or(&0)\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0308]: mismatched types\n --> solution.rs:2:5\n  |\n  |                                     --- expected `i32` because of return type\n2 |     values.first().unwrap_or(&0)\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `&i32`\n  |\nhelp: consider dereferencing the borrow\n  |\n2 |     *values.first().unwrap_or(&0)\nerror: aborting due to previous error\n\nFor more information about this error, try `rustc --explain E0308`.\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn first_or_zero(values: &[i32]) -> i32 {\n    *values.first().unwrap_or(&0)\n}",
+          "prompt_tokens": 260,
+          "completion_tokens": 37,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 260,
+      "completion_tokens": 37,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 135.39099999994505
+    },
+    {
+      "task": "rust-first",
+      "language": "rust",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn first_or_zero(values: &[i32]) -> i32. Return the first element, or zero when empty. Do not mutate the input or define main.\nCurrent source:\nfn first_or_zero(values: &[i32]) -> i32 {\n    values.first().unwrap_or(&0)\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0308]: mismatched types\n --> solution.rs:2:5\n  |\n1 | fn first_or_zero(values: &[i32]) -> i32 {\n  |                                     --- expected `i32` because of return type\n2 |     values.first().unwrap_or(&0)\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `&i32`\n  |\nhelp: consider dereferencing the borrow\n  |\n2 |     *values.first().unwrap_or(&0)\n  |     +\n\nerror: aborting due to previous error\n\nFor more information about this error, try `rustc --explain E0308`.\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn first_or_zero(values: &[i32]) -> i32 {\n    *values.first().unwrap_or(&0)\n}\n",
+          "prompt_tokens": 282,
+          "completion_tokens": 39,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 282,
+      "completion_tokens": 39,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 155.90600000007544
+    },
+    {
+      "task": "rust-owned",
+      "language": "rust",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn append_suffix(value: &str) -> String. Return a new owned string with exactly one \"!\" appended. Preserve Unicode and do not define main.\nCurrent source:\nfn append_suffix(value: &str) -> String {\n    let mut result = value;\n    result.push_str(\"!\");\n    result\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0599]: no method named `push_str` found for reference `&str` in the current scope\n --> solution.rs:3:12\n  |\n3 |     result.push_str(\"!\");\n  |            ^^^^^^^^ method not found in `&str`\n\nerror[E0308]: mismatched types\n --> solution.rs:4:5\n  |\n1 | fn append_suffix(value: &str) -> String {\n  |                                  ------ expected `String` because of return type\n...\n4 |     result\n  |     ^^^^^^- help: try using a conversion method: `.to_string()`\n  |     |\n  |     expected `String`, found `&str`\n\nerror: aborting due to 2 previous errors\n\nSome errors have detailed explanations: E0308, E0599.\nFor more information about an error, try `rustc --explain E0308`.\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn append_suffix(value: &str) -> String {\n    let mut result = value.to_string();\n    result.push_str(\"!\");\n    result\n}\n",
+          "prompt_tokens": 329,
+          "completion_tokens": 46,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 329,
+      "completion_tokens": 46,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 107.95299999997951
+    },
+    {
+      "task": "rust-owned",
+      "language": "rust",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn append_suffix(value: &str) -> String. Return a new owned string with exactly one \"!\" appended. Preserve Unicode and do not define main.\nCurrent source:\nfn append_suffix(value: &str) -> String {\n    let mut result = value;\n    result.push_str(\"!\");\n    result\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0599]: no method named `push_str` found for reference `&str` in the current scope\n --> solution.rs:3:12\n  |\n  |            ^^^^^^^^ method not found in `&str`\n\nerror[E0308]: mismatched types\n --> solution.rs:4:5\n  |\n  |                                  ------ expected `String` because of return type\n...\n4 |     result\n  |     ^^^^^^- help: try using a conversion method: `.to_string()`\n  |     |\n  |     expected `String`, found `&str`\n\nerror: aborting due to 2 previous errors\n\nSome errors have detailed explanations: E0308, E0599.\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn append_suffix(value: &str) -> String {\n    let mut result = value.to_string();\n    result.push_str(\"!\");\n    result\n}\n",
+          "prompt_tokens": 289,
+          "completion_tokens": 46,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 289,
+      "completion_tokens": 46,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 150.4529999999795
+    },
+    {
+      "task": "rust-owned",
+      "language": "rust",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn append_suffix(value: &str) -> String. Return a new owned string with exactly one \"!\" appended. Preserve Unicode and do not define main.\nCurrent source:\nfn append_suffix(value: &str) -> String {\n    let mut result = value;\n    result.push_str(\"!\");\n    result\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0599]: no method named `push_str` found for reference `&str` in the current scope\n --> solution.rs:3:12\n  |\n  |            ^^^^^^^^ method not found in `&str`\n\nerror[E0308]: mismatched types\n --> solution.rs:4:5\n  |\n  |                                  ------ expected `String` because of return type\n...\n4 |     result\n  |     ^^^^^^- help: try using a conversion method: `.to_string()`\n  |     |\n  |     expected `String`, found `&str`\n\nerror: aborting due to 2 previous errors\n\nSome errors have detailed explanations: E0308, E0599.\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn append_suffix(value: &str) -> String {\n    let mut result = value.to_string();\n    result.push_str(\"!\");\n    result\n}\n",
+          "prompt_tokens": 289,
+          "completion_tokens": 46,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 289,
+      "completion_tokens": 46,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 108.29700000002049
+    },
+    {
+      "task": "rust-owned",
+      "language": "rust",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: rust\nTask: Implement fn append_suffix(value: &str) -> String. Return a new owned string with exactly one \"!\" appended. Preserve Unicode and do not define main.\nCurrent source:\nfn append_suffix(value: &str) -> String {\n    let mut result = value;\n    result.push_str(\"!\");\n    result\n}\n\nChecker feedback:\ncompile exit=1\nerror[E0599]: no method named `push_str` found for reference `&str` in the current scope\n --> solution.rs:3:12\n  |\n3 |     result.push_str(\"!\");\n  |            ^^^^^^^^ method not found in `&str`\n\nerror[E0308]: mismatched types\n --> solution.rs:4:5\n  |\n1 | fn append_suffix(value: &str) -> String {\n  |                                  ------ expected `String` because of return type\n...\n4 |     result\n  |     ^^^^^^- help: try using a conversion method: `.to_string()`\n  |     |\n  |     expected `String`, found `&str`\n\nerror: aborting due to 2 previous errors\n\nSome errors have detailed explanations: E0308, E0599.\nFor more information about an error, try `rustc --explain E0308`.\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "fn append_suffix(value: &str) -> String {\n    let mut result = value.to_string();\n    result.push_str(\"!\");\n    result\n}\n",
+          "prompt_tokens": 329,
+          "completion_tokens": 46,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 329,
+      "completion_tokens": 46,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "solved": true,
+      "elapsed_seconds": 187.03200000000652
+    },
+    {
+      "task": "java-wide-sum",
+      "language": "java",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static long sumSquares(int n). Return the sum of squares from 1 through n, for 0 <= n <= 100000, without integer overflow. Do not define Main.\nCurrent source:\nclass Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n        return total;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: incompatible types: possible lossy conversion from long to int\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n                                                   ^\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total += (long) i * i;\n        return total;\n    }\n}",
+          "prompt_tokens": 224,
+          "completion_tokens": 66,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 224,
+      "completion_tokens": 66,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 195.06300000008196
+    },
+    {
+      "task": "java-wide-sum",
+      "language": "java",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static long sumSquares(int n). Return the sum of squares from 1 through n, for 0 <= n <= 100000, without integer overflow. Do not define Main.\nCurrent source:\nclass Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n        return total;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: incompatible types: possible lossy conversion from long to int\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n                                                   ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total += (long) i * i;\n        return total;\n    }\n}",
+          "prompt_tokens": 221,
+          "completion_tokens": 66,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 221,
+      "completion_tokens": 66,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 167.51599999994505
+    },
+    {
+      "task": "java-wide-sum",
+      "language": "java",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static long sumSquares(int n). Return the sum of squares from 1 through n, for 0 <= n <= 100000, without integer overflow. Do not define Main.\nCurrent source:\nclass Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n        return total;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: incompatible types: possible lossy conversion from long to int\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n                                                   ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total += (long) i * i;\n        return total;\n    }\n}",
+          "prompt_tokens": 221,
+          "completion_tokens": 66,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 221,
+      "completion_tokens": 66,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 184.18799999996554
+    },
+    {
+      "task": "java-wide-sum",
+      "language": "java",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static long sumSquares(int n). Return the sum of squares from 1 through n, for 0 <= n <= 100000, without integer overflow. Do not define Main.\nCurrent source:\nclass Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n        return total;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: incompatible types: possible lossy conversion from long to int\n        for (int i = 1; i <= n; i++) total = total + (long) i * i;\n                                                   ^\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static long sumSquares(int n) {\n        int total = 0;\n        for (int i = 1; i <= n; i++) total += (long) i * i;\n        return total;\n    }\n}",
+          "prompt_tokens": 224,
+          "completion_tokens": 66,
+          "check": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          }
+        }
+      ],
+      "prompt_tokens": 224,
+      "completion_tokens": 66,
+      "public_passed": true,
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 221.65600000007544
+    },
+    {
+      "task": "java-sorted-copy",
+      "language": "java",
+      "arm": "raw",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        }
+      ],
+      "prompt_tokens": 555,
+      "completion_tokens": 150,
+      "public_passed": false,
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 319.4529999999795
+    },
+    {
+      "task": "java-sorted-copy",
+      "language": "java",
+      "arm": "compact",
+      "seed": 1729,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        }
+      ],
+      "prompt_tokens": 507,
+      "completion_tokens": 150,
+      "public_passed": false,
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 496.06299999996554
+    },
+    {
+      "task": "java-sorted-copy",
+      "language": "java",
+      "arm": "compact",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 169,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        }
+      ],
+      "prompt_tokens": 507,
+      "completion_tokens": 150,
+      "public_passed": false,
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 439.094000000041
+    },
+    {
+      "task": "java-sorted-copy",
+      "language": "java",
+      "arm": "raw",
+      "seed": 1730,
+      "attempts": [
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\n\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        },
+        {
+          "prompt": "Language: java\nTask: Implement class Solution with public static int[] sortedCopy(int[] values). Return a new ascending sorted copy, preserving duplicates and leaving the input unchanged. Input is non-null. Include needed imports. Do not define Main.\nCurrent source:\nclass Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}\nChecker feedback:\ncompile exit=1\nSolution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n\nReturn the complete repaired implementation, including required headers/imports.",
+          "source": "class Solution {\n    public static int[] sortedCopy(int[] values) {\n        int[] result = values.clone();\n        Arrays.sort(result);\n        return result;\n    }\n}",
+          "prompt_tokens": 185,
+          "completion_tokens": 50,
+          "check": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          }
+        }
+      ],
+      "prompt_tokens": 555,
+      "completion_tokens": 150,
+      "public_passed": false,
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "solved": false,
+      "elapsed_seconds": 488.75
+    }
+  ],
+  "summary": {
+    "arms": {
+      "raw": {
+        "runs": 12,
+        "solved": 8,
+        "prompt_tokens": 4086,
+        "completion_tokens": 802,
+        "total_tokens": 4888
+      },
+      "compact": {
+        "runs": 12,
+        "solved": 8,
+        "prompt_tokens": 3560,
+        "completion_tokens": 796,
+        "total_tokens": 4356
+      }
+    },
+    "paired_regressions": 0,
+    "token_reduction_fraction": 0.1088379705400982,
+    "lower_tokens_without_observed_regression": true
+  }
+}
