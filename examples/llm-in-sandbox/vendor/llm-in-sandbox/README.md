@@ -176,7 +176,7 @@ output/2026-01-16_14-30-00/
 
 We provide examples across diverse non-coding domains: scientific reasoning, long-context understanding, instruction following, travel planning, video production, music composition, poster design, and more.
 
-👉 See [examples/README.md](./examples/README.md) for the full list.
+👉 See the [upstream examples catalog](https://github.com/llm-in-sandbox/llm-in-sandbox/blob/6c9fa82f67bd0b278cb30a5f186aa16c4e442209/examples/README.md) for the full list.
 
 ## Benchmark and Reproduction
 
