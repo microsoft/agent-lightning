@@ -7,6 +7,8 @@ import socket
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -15,9 +17,50 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.types import Message
 
+from agentlightning.server import proxy
 from agentlightning.server.routes.proxy import llm_proxy
 
 from .conftest import MODEL_NAME
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [
+        ("3", 3.0),
+        ("Fri, 04 Dec 2026 12:00:03 GMT", 3.0),
+        ("Fri, 04 Dec 2026 11:59:59 GMT", 0.5),
+        ("0", 0.5),
+        (None, 0.5),
+        ("invalid", 0.5),
+        ("-1", 0.5),
+        ("9" * 400, 0.5),
+    ],
+)
+async def test_upstream_retry_after(monkeypatch: pytest.MonkeyPatch, retry_after: str | None, expected: float) -> None:
+    now = datetime(2026, 12, 4, 12, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    sleeps = AsyncMock()
+    monkeypatch.setattr(proxy, "datetime", Clock)
+    monkeypatch.setattr(proxy, "_retry_delay_seconds", lambda _: 0.5)
+    monkeypatch.setattr(proxy.asyncio, "sleep", sleeps)
+    calls = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        headers = {"Retry-After": retry_after} if retry_after is not None else {}
+        return httpx.Response(503 if len(calls) == 1 else 200, headers=headers, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        result = await proxy._send_upstream_with_retries(client=client, url="http://model/v1/chat/completions", body={})
+    sleeps.assert_awaited_once_with(expected)
+    assert result.status_code == 200 and result.extensions["agl_retry_count"] == 1
+    assert len(calls) == 2
 
 
 @asynccontextmanager
