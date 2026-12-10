@@ -72,6 +72,8 @@ run_ppo(config, train_dataset=train_dataset, val_dataset=val_dataset)
 
 `run_ppo` accepts non-empty in-memory sequences as `train_dataset` and `val_dataset`. Each element is read as a JSON-like object. When the trainer creates a rollout, each element in the list becomes the rollout's `input` field. The Controller can then map fields from `input` into the agent's environment or Kubernetes Job template.
 
+Fields are kept even if they first appear in a later row. Rows that omit a field use `None` for its value.
+
 ### Validation batch size
 
 Agent Lightning requires the inherited VERL default `data.val_batch_size: null` (Python `None`). VERL uses the entire validation dataset as one dataloader batch, so the reported validation metrics cover the full dataset.
