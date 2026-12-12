@@ -70,7 +70,9 @@ class ProxyRouter:
         index = int.from_bytes(digest[:8], "big") % len(pool)
         return pool[index]
 
-    def prepare_body(self, body: dict[str, Any], mode: str) -> dict[str, Any]:
+    def prepare_body(
+        self, body: dict[str, Any], mode: str, *, upstream_path: str = "chat/completions"
+    ) -> dict[str, Any]:
         if mode == "train":
             prepared = {
                 **body,
@@ -79,8 +81,9 @@ class ProxyRouter:
                 "return_token_ids": True,
                 **self._sampling[mode],
             }
-            if self._include_log_probs:
-                prepared["logprobs"] = True
+            if self._include_log_probs or self._score_centering:
+                # Text completions take a count and chat completions take a flag.
+                prepared["logprobs"] = 1 if upstream_path == "completions" else True
             if self._include_routed_experts:
                 prepared["return_routed_experts"] = True
             if self._score_centering:
@@ -88,7 +91,6 @@ class ProxyRouter:
                     raise ValueError("SC capture requires positive temperature and a single choice")
                 prepared.update(
                     return_score_centering=True,
-                    logprobs=True,
                     top_logprobs=self._score_centering_top_logprobs,
                     min_p=0,
                     presence_penalty=0,

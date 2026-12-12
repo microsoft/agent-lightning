@@ -73,7 +73,7 @@ async def llm_proxy(rollout_id: str, attempt_id: str, mode: str, upstream_path: 
     except NoServersError:
         raise HTTPException(status_code=503, detail=f"No servers available for model '{model_name}'") from None
 
-    prepared_body = proxy_router.prepare_body(body, mode)
+    prepared_body = proxy_router.prepare_body(body, mode, upstream_path=upstream_path)
 
     # Server endpoint includes the OpenAI base path (e.g., "http://vllm:8000/v1").
     forwarding = asyncio.create_task(
