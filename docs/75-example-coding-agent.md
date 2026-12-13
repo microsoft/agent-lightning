@@ -278,7 +278,7 @@ character counts as follows: GCC 452 to 383 (2/2 errors), Rust 275 to 231
 (2/2, limit 180). These are deterministic fixture measurements, **not token
 savings or model-quality evidence**.
 
-An [offline replay of archived raw-arm prompts](../examples/swe_smith/results/diagnostic-selection-archived-prompts.json)
+An [offline replay of archived raw-arm prompts]({{ src('examples/swe_smith/results/diagnostic-selection-archived-prompts.json') }})
 also selected 3,018 characters from 3,666 across all eight available
 compile-feedback sections, retaining all 12 distinct primary error lines.
 Three omitted Rust `aborting due to ...` summaries are counted separately
@@ -342,7 +342,7 @@ not billed cost, and preserves reported failure and recovery provenance.
 
 #### Interrupted three-arm experiment
 
-The [three-arm Qwen 3B report](../examples/swe_smith/results/symbolic-repair-three-arm-qwen3b.json)
+The [three-arm Qwen 3B report]({{ src('examples/swe_smith/results/symbolic-repair-three-arm-qwen3b.json') }})
 records a real CPU-only `qwen2.5-coder:3b` run over the current nine-task
 manifest. It used one trial, at most two calls per arm, 512 output tokens per
 call, and an 8,192-token aggregate budget per arm. The study **did not
@@ -381,7 +381,7 @@ Azure inference was not performed because a writable authorized scope and
 budget could not be established. These are local CPU measurements, not hosted
 model results or a statement of total inference cost.
 
-The [explicit recovery checkpoint](../examples/swe_smith/results/symbolic-repair-three-arm-qwen3b-recovered.json)
+The [explicit recovery checkpoint]({{ src('examples/swe_smith/results/symbolic-repair-three-arm-qwen3b-recovered.json') }})
 validates the original identities and reuses all 25 completed arms unchanged.
 The retried no-feedback request also timed out after 600 seconds without
 returned usage. Both interruptions remain recorded: there are still 8,666
@@ -389,7 +389,7 @@ known tokens, **plus unknown usage for two requests**, and still no completed
 full-study comparison. A responsive model-service health endpoint does not
 establish that generation succeeds.
 
-The [failure-isolated recovery](../examples/swe_smith/results/symbolic-repair-three-arm-qwen3b-isolated.json)
+The [failure-isolated recovery]({{ src('examples/swe_smith/results/symbolic-repair-three-arm-qwen3b-isolated.json') }})
 then used `--keep-going` to preserve the failed no-feedback arm and evaluate
 the independent remaining raw arm without retrying that failure again.
 The raw arm repaired `java-wide-product` with one returned generation
@@ -419,7 +419,7 @@ clean replication, a no-feedback efficacy estimate, or evidence that the new
 standalone diagnostic selector improves model repairs.
 
 Git may normalize Windows CRLF line endings. The
-[evidence provenance manifest](../examples/swe_smith/results/repair-evidence-provenance.json)
+[evidence provenance manifest]({{ src('examples/swe_smith/results/repair-evidence-provenance.json') }})
 therefore records both execution-time raw-byte and LF-normalized hashes for
 all three snapshots. Verify the LF-normalized hash after checkout; the raw
 hash remains an execution-time fact rather than a portable checkout hash.
@@ -433,7 +433,7 @@ The following is the **historical six-task, two-arm experiment**, predating the
 three-arm controller and expanded task manifest above. Its totals must not be
 attributed to the current implementation or treated as no-feedback evidence.
 
-The [Windows report](../examples/swe_smith/results/symbolic-repair-windows.json)
+The [Windows report]({{ src('examples/swe_smith/results/symbolic-repair-windows.json') }})
 retains all prompts, candidates, diagnostics, usage, and failures from a
 Windows 11 / Python 3.12.16 controller using local `qwen2.5-coder:1.5b`.
 There are six tasks, two seeds per task, and two arms: 12 matched pairs and
@@ -465,7 +465,7 @@ The experiment is Windows-controlled with Ubuntu-hosted compilers, not native
 Windows C++/Rust/Java validation. Ubuntu controller validation and replay of the
 recorded candidates are separate from model inference; they do not supply a
 second token-savings measurement. The
-[Ubuntu replay report](../examples/swe_smith/results/symbolic-repair-ubuntu-replay.json)
+[Ubuntu replay report]({{ src('examples/swe_smith/results/symbolic-repair-ubuntu-replay.json') }})
 records **32 candidate checks and 24 held-out checks**, all matching the Windows
 report's phase, exit code, and output exactly, including the Java failures.
 It records both original-byte and LF-normalized SHA-256 hashes of the source
