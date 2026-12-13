@@ -215,14 +215,35 @@ async def _send_upstream_with_retries(
             attempt_index=attempt_index,
             reason=f"status {response.status_code}",
             retry_after=response.headers.get("Retry-After"),
+            retry_after_ms=response.headers.get("retry-after-ms"),
         )
 
     raise HTTPException(status_code=502, detail="Upstream model server request failed")
 
 
-async def _sleep_before_retry(*, url: str, attempt_index: int, reason: str, retry_after: str | None = None) -> None:
-    """Keep jittered backoff, respecting an upstream Retry-After as a minimum."""
+async def _sleep_before_retry(
+    *,
+    url: str,
+    attempt_index: int,
+    reason: str,
+    retry_after: str | None = None,
+    retry_after_ms: str | None = None,
+) -> None:
+    """Keep jittered backoff, respecting an upstream Retry-After as a minimum.
+
+    The millisecond-precision ``retry-after-ms`` header sent by OpenAI-compatible
+    services such as Azure OpenAI takes precedence over ``Retry-After`` when valid.
+    """
     delay = _retry_delay_seconds(attempt_index)
+    if retry_after_ms is not None:
+        try:
+            minimum_delay = float(retry_after_ms) / 1000
+            if not 0 <= minimum_delay < float("inf"):
+                raise ValueError("retry-after-ms is out of range")
+            delay = max(delay, minimum_delay)
+            retry_after = None
+        except ValueError:
+            log.warning("Ignoring invalid upstream retry-after-ms", url=url, retry_after_ms=retry_after_ms)
     if retry_after is not None:
         try:
             if retry_after.isascii() and retry_after.isdecimal():

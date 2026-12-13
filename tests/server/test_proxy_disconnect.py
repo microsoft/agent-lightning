@@ -63,6 +63,33 @@ async def test_upstream_retry_after(monkeypatch: pytest.MonkeyPatch, retry_after
     assert len(calls) == 2
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"retry-after-ms": "2500", "Retry-After": "3"}, 2.5),
+        ({"retry-after-ms": "100", "Retry-After": "3"}, 0.5),
+        ({"retry-after-ms": "nan", "Retry-After": "3"}, 3.0),
+        ({"retry-after-ms": "-1"}, 0.5),
+    ],
+)
+async def test_upstream_retry_after_ms(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], expected: float
+) -> None:
+    sleeps = AsyncMock()
+    monkeypatch.setattr(proxy, "_retry_delay_seconds", lambda _: 0.5)
+    monkeypatch.setattr(proxy.asyncio, "sleep", sleeps)
+    calls = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(429 if len(calls) == 1 else 200, headers=headers, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        await proxy._send_upstream_with_retries(client=client, url="http://model/v1/chat/completions", body={})
+    sleeps.assert_awaited_once_with(expected)
+
+
 @asynccontextmanager
 async def _serve(app: FastAPI) -> AsyncIterator[str]:
     sock = socket.socket()
