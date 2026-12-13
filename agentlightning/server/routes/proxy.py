@@ -85,6 +85,7 @@ async def llm_proxy(rollout_id: str, attempt_id: str, mode: str, upstream_path: 
             rollout_id=rollout_id,
             attempt_id=attempt_id,
             pause_state=pause_state,
+            log_request_metrics=proxy_router.log_request_metrics,
         )
     )
     disconnected = asyncio.create_task(_wait_for_disconnect(request))

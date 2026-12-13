@@ -4,9 +4,14 @@
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
+
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from tests.server.conftest import MODEL_NAME
 
@@ -408,6 +413,98 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     ).json()
     assert events[0]["data"]["prompt_token_ids"] == [1]
     assert events[0]["data"]["response_token_ids"] == [2]
+
+
+@pytest.mark.parametrize("enabled,http_status", [(False, 200), (True, 200), (True, 400), (True, 504)])
+def test_proxy_operation_metrics(
+    server_config: dict, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch, enabled: bool, http_status: int
+):
+    from agentlightning.server.app import create_app
+
+    async def fake_upstream(**kwargs: object) -> httpx.Response:
+        if http_status == 504:
+            raise HTTPException(status_code=504, detail="Upstream model server timed out")
+        return httpx.Response(
+            http_status,
+            json={
+                "choices": [{"message": {"content": "private output"}}],
+                "usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 2 if http_status == 200 else True,
+                    "private_field": "private usage",
+                },
+            },
+            extensions={"agl_retry_count": 1},
+        )
+
+    clock = iter([10.0, 10.125, 10.25] if http_status != 504 else [10.0, 10.25])
+    monkeypatch.setattr("agentlightning.server.proxy.time", SimpleNamespace(perf_counter=lambda: next(clock)))
+    monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", fake_upstream)
+    server_config["default_proxy"]["log_request_metrics"] = enabled
+    with TestClient(create_app(server_config)) as client:
+        rollout = _rollout(client, auth_headers)
+        client.post(
+            "/api/models",
+            json=[{"model": MODEL_NAME, "endpoint": "http://private-endpoint.test/v1", "version": 3}],
+            headers=auth_headers,
+        )
+        with capture_logs() as logs:
+            response = client.post(
+                f"/proxy/rollout/{rollout['rollout_id']}/attempt/0/mode/train/openai/v1/chat/completions",
+                json={"messages": [{"role": "user", "content": "private prompt"}]},
+                headers=auth_headers,
+            )
+        assert response.status_code == http_status
+        records = [entry for entry in logs if entry["event"] in {"Model request started", "Model request finished"}]
+        if not enabled:
+            assert records == []
+            return
+        started, finished = records
+        assert started["operation_id"] == finished["operation_id"]
+        assert started["status"] == "running"
+        assert finished["status"] == ("ok" if http_status == 200 else "error")
+        assert finished["model"] == MODEL_NAME
+        assert finished["model_version"] == 3
+        assert finished["rollout_id"] == rollout["rollout_id"]
+        assert finished["attempt_id"] == "0"
+        assert finished["duration_ms"] == 250.0
+        assert finished["http_status"] == http_status
+        assert finished["retry_count"] == (None if http_status == 504 else 1)
+        assert finished["prompt_tokens"] == (None if http_status == 504 else 0)
+        assert finished["completion_tokens"] == (2 if http_status == 200 else None)
+        assert "private" not in str(records)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_proxy_operation_metrics(monkeypatch: pytest.MonkeyPatch):
+    from agentlightning.schemas import Model
+    from agentlightning.server.proxy import ProxyPauseState, forward_request
+
+    async def cancelled_upstream(**kwargs: object) -> httpx.Response:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", cancelled_upstream)
+    pause_state = ProxyPauseState()
+    async with httpx.AsyncClient() as client:
+        with capture_logs() as logs, pytest.raises(asyncio.CancelledError):
+            await forward_request(
+                client=client,
+                server=Model(model=MODEL_NAME, endpoint="http://model.test/v1"),
+                body={},
+                rollout_id="cancelled-rollout",
+                attempt_id="0",
+                pause_state=pause_state,
+                log_request_metrics=True,
+            )
+    started, finished = [
+        entry for entry in logs if entry["event"] in {"Model request started", "Model request finished"}
+    ]
+    assert started["operation_id"] == finished["operation_id"]
+    assert finished["status"] == "cancelled"
+    assert finished["duration_ms"] >= 0
+    assert finished["http_status"] is None
+    assert finished["prompt_tokens"] is None
+    assert pause_state.inflight == 0
 
 
 @pytest.mark.parametrize("payload", ['"bad"', "[]", "42", "null"])

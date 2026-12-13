@@ -4,6 +4,7 @@ key: ""
 upstream_timeout_seconds: 300
 default_proxy:
   model_name: "Qwen/Qwen2.5-7B-Instruct"
+  log_request_metrics: False
   include_log_probs: True
   include_routed_experts: False
   score_centering:
