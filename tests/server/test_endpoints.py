@@ -520,6 +520,7 @@ async def test_unserializable_proxy_response_metrics(monkeypatch: pytest.MonkeyP
         )
 
     monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", overflowing_upstream)
+    monkeypatch.setattr("agentlightning.server.proxy._capture_event", lambda **kwargs: None)
     async with httpx.AsyncClient() as client:
         with capture_logs() as logs, pytest.raises(ValueError):
             await forward_request(
