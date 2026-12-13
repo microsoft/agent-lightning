@@ -191,6 +191,7 @@ async def forward_request(
                 retry_count=int(response.extensions.get("agl_retry_count", 0)),
                 routed_experts=routed_experts,
             )
+            proxy_response = JSONResponse(content=response_body, status_code=response.status_code)
             if log_request_metrics:
                 metrics["status"] = _status_from_http_status(response.status_code)
                 usage = _extract_usage(response_body) or {}
@@ -198,7 +199,7 @@ async def forward_request(
                     count = usage.get(key)
                     if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
                         metrics[key] = count
-            return JSONResponse(content=response_body, status_code=response.status_code)
+            return proxy_response
         except HTTPException as exc:
             if log_request_metrics:
                 metrics["http_status"] = exc.status_code

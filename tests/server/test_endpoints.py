@@ -507,6 +507,34 @@ async def test_cancelled_proxy_operation_metrics(monkeypatch: pytest.MonkeyPatch
     assert pause_state.inflight == 0
 
 
+@pytest.mark.asyncio
+async def test_unserializable_proxy_response_metrics(monkeypatch: pytest.MonkeyPatch):
+    from agentlightning.schemas import Model
+    from agentlightning.server.proxy import forward_request
+
+    async def overflowing_upstream(**kwargs: object) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"choices": [], "score": 1e400}',
+            headers={"content-type": "application/json"},
+        )
+
+    monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", overflowing_upstream)
+    async with httpx.AsyncClient() as client:
+        with capture_logs() as logs, pytest.raises(ValueError):
+            await forward_request(
+                client=client,
+                server=Model(model=MODEL_NAME, endpoint="http://model.test/v1"),
+                body={},
+                rollout_id="overflow-rollout",
+                attempt_id="0",
+                log_request_metrics=True,
+            )
+    finished = next(entry for entry in logs if entry["event"] == "Model request finished")
+    assert finished["status"] == "error"
+    assert finished["http_status"] == 200
+
+
 @pytest.mark.parametrize("payload", ['"bad"', "[]", "42", "null"])
 def test_proxy_rejects_non_object_json_body(
     client: TestClient,
