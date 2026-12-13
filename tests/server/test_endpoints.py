@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.server.conftest import MODEL_NAME
+from tests.server.conftest import AGL_KEY, MODEL_NAME
 
 
 def _rollout(client: TestClient, headers: dict[str, str]) -> dict:
@@ -38,6 +38,22 @@ def test_upstream_timeout_is_applied(server_config, timeout):
 
 def test_auth_required(client: TestClient):
     assert client.post("/api/rollouts", json=[]).status_code == 401
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER", "BeArEr"])
+def test_auth_accepts_bearer_scheme_case_insensitively(client: TestClient, scheme: str):
+    response = client.get("/api/rollouts", params={"state_in": "queuing"}, headers={"Authorization": f"{scheme} {AGL_KEY}"})
+    assert response.status_code == 200
+
+
+def test_auth_accepts_multiple_spaces_after_bearer(client: TestClient):
+    response = client.get("/api/rollouts", params={"state_in": "queuing"}, headers={"Authorization": f"bearer   {AGL_KEY}"})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("header", ["Basic " + AGL_KEY, "Bearer wrong-key", "Bearer", "Bearer  "])
+def test_auth_rejects_non_bearer_or_wrong_key(client: TestClient, header: str):
+    assert client.get("/api/rollouts", params={"state_in": "queuing"}, headers={"Authorization": header}).status_code == 401
 
 
 def test_rollout_endpoints(client: TestClient, auth_headers: dict[str, str]):
