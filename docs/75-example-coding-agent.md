@@ -377,9 +377,8 @@ but failed held-out evaluation for `java-wide-sum`; all three `rust-absolute`
 arms passed public checks yet failed held-out evaluation. This illustrates why
 compiler/public-test success must not be reported as task resolution.
 
-Azure inference was not performed because a writable authorized scope and
-budget could not be established. These are local CPU measurements, not hosted
-model results or a statement of total inference cost.
+Hosted inference was not performed. These local CPU measurements are not
+hosted-model results or a statement of total inference cost.
 
 The [explicit recovery checkpoint]({{ src('examples/swe_smith/results/symbolic-repair-three-arm-qwen3b-recovered.json') }})
 validates the original identities and reuses all 25 completed arms unchanged.
