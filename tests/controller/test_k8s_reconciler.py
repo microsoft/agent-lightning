@@ -1,13 +1,51 @@
 # Copyright (c) Microsoft. All rights reserved.
 
-"""Unit tests for controller manifests; no cluster or GPU is required."""
+"""Unit tests for the Kubernetes controller; no cluster or GPU is required."""
+
+import asyncio
 
 import pytest
 from jinja2.exceptions import SecurityError
 from omegaconf import OmegaConf
 
-from agentlightning.controller.k8s_reconciler import MANAGED_BY_SELECTOR, build_job_spec
+from agentlightning.client import AgentLightningAsyncClient
+from agentlightning.controller.k8s_reconciler import MANAGED_BY_SELECTOR, K8sReconciler, build_job_spec
 from agentlightning.schemas import Rollout, RolloutConfig, RolloutK8sConfig, RolloutLifecycleStatus
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_idle_job_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    watching = asyncio.Event()
+    watch_closed = asyncio.Event()
+    release_watch = asyncio.Event()
+
+    async def watch(*args, **kwargs):
+        try:
+            watching.set()
+            await release_watch.wait()
+            yield "BOOKMARK", None
+        finally:
+            watch_closed.set()
+
+    async def reconcile_once() -> None:
+        return
+
+    config = OmegaConf.create({"k8s_runner": {"namespace": "default", "poll_interval": 60}})
+    async with AgentLightningAsyncClient(base_url="http://localhost:8282") as api:
+        reconciler = K8sReconciler(api=api, config=config)
+        monkeypatch.setattr(reconciler, "_reconcile_once", reconcile_once)
+        monkeypatch.setattr(reconciler, "_k8s_api", object())
+        monkeypatch.setattr("kr8s.asyncio.watch", watch)
+        task = asyncio.create_task(reconciler.run())
+        try:
+            await asyncio.wait_for(watching.wait(), timeout=2)
+            reconciler.stop()
+            await asyncio.wait_for(asyncio.shield(task), timeout=2)
+            assert watch_closed.is_set()
+        finally:
+            reconciler.stop()
+            release_watch.set()
+            await task
 
 
 def test_build_job_spec_uses_agentlightning_labels() -> None:
