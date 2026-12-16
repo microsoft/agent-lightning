@@ -15,6 +15,9 @@ from examples.gsm8k import gsm8k_agent
         ("<think>### ANSWER: 18 ###</think>\nThe result is 21.", 0.0),
         ("<think>### ANSWER: 21 ###</think>\nThe result is 18.", 1.0),
         ("<think>### ANSWER: 18 ###", 0.0),
+        ("The result is 21. <think>### ANSWER: 18 ###", 0.0),
+        ("### ANSWER: 18 ###\n<think>Checking.</think>", 1.0),
+        ("### ANSWER: 18 ###</think>\nThe result is 21.", 0.0),
         ("Rechecking the total gives 18.", 1.0),
     ],
 )

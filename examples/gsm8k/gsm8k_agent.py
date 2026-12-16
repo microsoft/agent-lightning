@@ -22,9 +22,9 @@ def get_tokenizer(model: str) -> object:
 
 def extract_final_answer(text: str) -> str:
     """Extract the final GSM8K answer from model or dataset text."""
-    text = str(text).rsplit("</think>", 1)[-1].strip()
-    if text.startswith("<think>"):
-        return ""
+    text = re.sub(r"<think>.*?</think>", "", str(text), flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"^.*</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<think>.*$", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
     boxed_matches = re.findall(r"###\s*ANSWER:\s*(.+?)(?:\s*###|$)", text, re.DOTALL | re.IGNORECASE)
     if boxed_matches:
         return boxed_matches[-1].strip()
