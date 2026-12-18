@@ -131,11 +131,13 @@ class K8sReconciler:
             poll_interval=self._runner_config.poll_interval,
         )
         try:
-            await asyncio.gather(
-                self._periodic_reconcile_loop(),
-                self._watch_jobs_loop(),
-            )
-        except asyncio.CancelledError:
+            async with asyncio.TaskGroup() as tasks:
+                reconcile = tasks.create_task(self._periodic_reconcile_loop())
+                watch = tasks.create_task(self._watch_jobs_loop())
+                await self._stop.wait()
+                reconcile.cancel()
+                watch.cancel()
+        finally:
             log.info("Controller stopped")
 
     def stop(self) -> None:
