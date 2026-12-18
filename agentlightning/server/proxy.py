@@ -12,6 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import structlog
@@ -41,6 +42,7 @@ class ProxyRouter:
 
     def __init__(self, default_proxy: Mapping[str, Any]) -> None:
         self._model_name = str(default_proxy["model_name"])
+        self.log_request_metrics = bool(default_proxy.get("log_request_metrics", False))
         self._train_temperature = float(default_proxy["train"]["temperature"])
         self._val_temperature = float(default_proxy["val"]["temperature"])
         self._include_log_probs = bool(default_proxy.get("include_log_probs", True))
@@ -126,6 +128,7 @@ async def forward_request(
     rollout_id: str,
     attempt_id: str,
     pause_state: ProxyPauseState | None = None,
+    log_request_metrics: bool = False,
 ) -> Response:
     if pause_state is not None:
         async with pause_state.lock:
@@ -148,26 +151,70 @@ async def forward_request(
         log.debug("Proxying request", rollout_id=rollout_id, model=server.model, path=upstream_path)
 
         started_at = time.perf_counter()
-        response = await _send_upstream_with_retries(client=client, url=url, body=body)
-        latency_ms = (time.perf_counter() - started_at) * 1000
-        response_body = (
-            response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
-        )
-        routed_experts = _pop_routed_experts(response_body)
+        metrics: dict[str, Any] = {}
+        if log_request_metrics:
+            metrics = {
+                "operation_id": uuid4().hex,
+                "rollout_id": rollout_id,
+                "attempt_id": attempt_id,
+                "model": server.model,
+                "model_version": server.version,
+                "status": "error",
+                "http_status": None,
+                "retry_count": None,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+            }
+            log.info("Model request started", **{**metrics, "status": "running"})
+        try:
+            response = await _send_upstream_with_retries(client=client, url=url, body=body)
+            latency_ms = (time.perf_counter() - started_at) * 1000
+            if log_request_metrics:
+                metrics.update(
+                    http_status=response.status_code,
+                    retry_count=int(response.extensions.get("agl_retry_count", 0)),
+                )
+            response_body = (
+                response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+            )
+            routed_experts = _pop_routed_experts(response_body)
 
-        _capture_event(
-            rollout_id=rollout_id,
-            attempt_id=attempt_id,
-            request_body=body,
-            response_body=response_body,
-            server=server,
-            latency_ms=latency_ms,
-            http_status=response.status_code,
-            status=_status_from_http_status(response.status_code),
-            retry_count=int(response.extensions.get("agl_retry_count", 0)),
-            routed_experts=routed_experts,
-        )
-        return JSONResponse(content=response_body, status_code=response.status_code)
+            _capture_event(
+                rollout_id=rollout_id,
+                attempt_id=attempt_id,
+                request_body=body,
+                response_body=response_body,
+                server=server,
+                latency_ms=latency_ms,
+                http_status=response.status_code,
+                status=_status_from_http_status(response.status_code),
+                retry_count=int(response.extensions.get("agl_retry_count", 0)),
+                routed_experts=routed_experts,
+            )
+            proxy_response = JSONResponse(content=response_body, status_code=response.status_code)
+            if log_request_metrics:
+                metrics["status"] = _status_from_http_status(response.status_code)
+                usage = _extract_usage(response_body) or {}
+                for key in ("prompt_tokens", "completion_tokens"):
+                    count = usage.get(key)
+                    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                        metrics[key] = count
+            return proxy_response
+        except HTTPException as exc:
+            if log_request_metrics:
+                metrics["http_status"] = exc.status_code
+            raise
+        except asyncio.CancelledError:
+            if log_request_metrics:
+                metrics["status"] = "cancelled"
+            raise
+        finally:
+            if log_request_metrics:
+                log.info(
+                    "Model request finished",
+                    **metrics,
+                    duration_ms=(time.perf_counter() - started_at) * 1000,
+                )
     finally:
         if pause_state is not None:
             await _dec_inflight(pause_state)
