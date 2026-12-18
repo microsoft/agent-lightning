@@ -67,7 +67,8 @@ uv run --locked --no-sync mkdocs build --strict
 | `examples/` | Runnable harnesses (Calc-X, GSM8K, ScienceWorld, Search-R1, Coding Agent, Multimodal QA, ...). |
 | `tests/` | The CPU test suite, including the adapter and normalization unit tests. |
 | `docs/` | This documentation, built with MkDocs. |
-| `skills/`, `.agents/skills/` | Agent-facing skills shipped with the repository. |
+| `skills/` | Published skills, one per directory, with user guides in `skills/docs/`. |
+| `.agents/skills/` | Repository-local skills. |
 
 ## Pull requests
 
