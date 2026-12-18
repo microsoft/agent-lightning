@@ -1,0 +1,589 @@
+{
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "source_report": "symbolic-repair-windows.json",
+  "source_report_sha256": "2ca88223a43569c59b1d7c304889a7d1def636549110268f78ed907dd1d144bb",
+  "source_report_lf_sha256": "86a48159533188f0d01a4ec2c973ac43370889d30e25a97368ae891011ebed9f",
+  "hash_note": "source_report_sha256 hashes the original Windows report bytes. source_report_lf_sha256 normalizes CRLF to LF for Git checkouts.",
+  "source_image_id": "sha256:27e8c7f07fde2fe3a29b2b025e3fab4929eb0bc146b99b38d3d05f78436edbd9",
+  "replay_image_id": "sha256:ad59f0d59cccac2904ee05610f9a6bcb12a146fea2f63fdb6fd644cff3e97794",
+  "compilers": {
+    "cpp": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "rust": "rustc 1.75.0 (82e1608df 2023-12-21) (built from a source tarball)",
+    "java": "javac 21.0.13.1"
+  },
+  "method": "Replay every recorded candidate and final held-out check from an Ubuntu controller; exact phase, return code, and output comparison. The checker image was rebuilt after worker formatting, so its digest differs; compiler versions must match. No new model calls or token-savings measurement.",
+  "candidate_checks": 32,
+  "heldout_checks": 24,
+  "runs": [
+    {
+      "task": "cpp-clamp",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-clamp",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-clamp",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-clamp",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-distinct",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-distinct",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-distinct",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "cpp-distinct",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-first",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-first",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-first",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-first",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-owned",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-owned",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-owned",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "rust-owned",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 0,
+        "output": ""
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-wide-sum",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-wide-sum",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-wide-sum",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-wide-sum",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "test",
+            "returncode": 0,
+            "output": ""
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "test",
+        "returncode": 1,
+        "output": "Exception in thread \"main\" java.lang.AssertionError: check 0 failed\n\tat Main.main(Solution.java:10)\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-sorted-copy",
+      "arm": "raw",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-sorted-copy",
+      "arm": "compact",
+      "seed": 1729,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-sorted-copy",
+      "arm": "compact",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "heldout_matches": true
+    },
+    {
+      "task": "java-sorted-copy",
+      "arm": "raw",
+      "seed": 1730,
+      "candidate_checks": [
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        },
+        {
+          "actual": {
+            "phase": "compile",
+            "returncode": 1,
+            "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+          },
+          "matches": true
+        }
+      ],
+      "heldout": {
+        "phase": "compile",
+        "returncode": 1,
+        "output": "Solution.java:4: error: cannot find symbol\n        Arrays.sort(result);\n        ^\n  symbol:   variable Arrays\n  location: class Solution\n1 error\n"
+      },
+      "heldout_matches": true
+    }
+  ],
+  "all_match": true
+}
