@@ -2,7 +2,7 @@
 
 **`agent-opt` helps a coding agent improve another AI agent.** Give the coding agent an editable agent and a benchmark. It can then test changes to prompts, tools, workflows, models, and other settings. The goal is to improve quality, cost, speed, or reliability without breaking how the agent is used.
 
-Read the technical report: [AGL-SKILL: Coding Harnesses as Agentic Optimizers](../assets/agl-skill.pdf).
+Read the technical report: [AGL-SKILL: Coding Harnesses as Agentic Optimizers](assets/agl-skill.pdf).
 
 ### Installation
 
@@ -50,7 +50,7 @@ To test limited budgets, we gave each optimizer \$5, \$10, or \$25 in API credit
 
 Each point below averages up to three runs for one coding agent, budget, and condition. Total cost includes optimizer calls, training and self-evaluation calls, and the final held-out evaluation, even though that evaluation is outside the optimization limit. It does not include evaluations of the original, unchanged agent.
 
-![Held-out score versus overall cost](../assets/agent-lightning-overall-cost.svg)
+![Held-out score versus overall cost](assets/agent-lightning-overall-cost.svg)
 
 #### Finale cost
 
@@ -58,4 +58,4 @@ The optimizer can change settings such as the model or reasoning effort. This ma
 
 In ALFWorld, the optimizer can write a rule-based controller that handles the different scenarios in the benchmark. The final agent can then complete the evaluation without calling an LLM, so its finale cost can be \$0.
 
-![Held-out score versus finale cost](../assets/agent-lightning-finale-cost.svg)
+![Held-out score versus finale cost](assets/agent-lightning-finale-cost.svg)
