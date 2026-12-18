@@ -151,7 +151,7 @@ venv.bak/
 .claude/
 auto_docs/
 .agents/skills/agent-lightning/
-.claude/skills/agent-lightning/
+.agents/skills/agent-opt/
 
 # Spyder project settings
 .spyderproject
