@@ -370,20 +370,60 @@ def test_model_endpoints(client: TestClient, auth_headers: dict[str, str]):
     assert deleted.json() == {"status": "ok"}
 
 
-def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, str], monkeypatch):
+@pytest.mark.parametrize(
+    ("path", "payload", "upstream_response", "logprobs"),
+    [
+        pytest.param(
+            "chat/completions",
+            {"messages": [{"role": "user", "content": "hi"}]},
+            {
+                "choices": [
+                    {
+                        "message": {"content": "ok"},
+                        "token_ids": [2],
+                        "logprobs": {"content": [{"token": "ok", "logprob": -0.5}]},
+                    }
+                ],
+                "prompt_token_ids": [1],
+            },
+            True,
+            id="chat",
+        ),
+        pytest.param(
+            "completions",
+            {"prompt": "hi"},
+            {
+                "choices": [
+                    {
+                        "text": "ok",
+                        "prompt_token_ids": [1],
+                        "token_ids": [2],
+                        "logprobs": {"tokens": ["ok"], "token_logprobs": [-0.5]},
+                    }
+                ],
+            },
+            1,
+            id="text",
+        ),
+    ],
+)
+def test_proxy_completion_endpoint(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    payload: dict,
+    upstream_response: dict,
+    logprobs: bool | int,
+):
     async def fake_upstream(*, client: httpx.AsyncClient, url: str, body: dict) -> httpx.Response:
-        assert url == "http://model.test/v1/chat/completions"
+        assert url == f"http://model.test/v1/{path}"
         assert body["model"] == MODEL_NAME
         assert body["temperature"] == 1.0
         assert body["return_token_ids"] is True
-        return httpx.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": "ok"}, "token_ids": [2]}],
-                "prompt_token_ids": [1],
-            },
-            headers={"content-type": "application/json"},
-        )
+        assert type(body["logprobs"]) is type(logprobs)
+        assert body["logprobs"] == logprobs
+        return httpx.Response(200, json=upstream_response)
 
     monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", fake_upstream)
     rollout = _rollout(client, auth_headers)
@@ -394,12 +434,12 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     )
 
     proxied = client.post(
-        f"/proxy/rollout/{rollout['rollout_id']}/attempt/0/mode/train/openai/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "hi"}]},
+        f"/proxy/rollout/{rollout['rollout_id']}/attempt/0/mode/train/openai/v1/{path}",
+        json=payload,
         headers=auth_headers,
     )
     assert proxied.status_code == 200
-    assert proxied.json()["choices"][0]["message"]["content"] == "ok"
+    assert proxied.json() == upstream_response
 
     events = client.get(
         f"/api/rollouts/{rollout['rollout_id']}/events",
@@ -408,6 +448,7 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     ).json()
     assert events[0]["data"]["prompt_token_ids"] == [1]
     assert events[0]["data"]["response_token_ids"] == [2]
+    assert events[0]["data"]["response_log_probs"] == [-0.5]
 
 
 @pytest.mark.parametrize("payload", ['"bad"', "[]", "42", "null"])
