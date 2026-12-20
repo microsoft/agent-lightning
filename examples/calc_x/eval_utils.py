@@ -34,8 +34,16 @@ def is_option_result(result: str) -> bool:
 
 
 def float_eval(input_str: str) -> float:
+    """
+    >>> float_eval("4,500")
+    4500.0
+    >>> float_eval("1,234,567.5")
+    1234567.5
+    """
     if " = around " in input_str:
         input_str = input_str.split(" = around ")[0]
+    # Without this, sympy parses "4,500" as the tuple (4, 500).
+    input_str = re.sub(r"(?<![.\d])\d{1,3}(?:,\d{3})+(?!\d)", lambda m: m.group().replace(",", ""), input_str)
     expr = sympy.parse_expr(input_str, evaluate=True)
     return float(expr.evalf())
 
