@@ -40,6 +40,7 @@ For the legacy Agent Lightning releases earlier than v1.0, see the [`v0.x` code 
 | [GSM8K](55-example-gsm8k.md) | Train an agent on grade-school math reasoning tasks. |
 | [ScienceWorld](60-example-science-world.md) | Train an agent on interactive science tasks in a text environment. |
 | [Search-R1](65-example-search-r1.md) | Train a multi-turn retrieval and reasoning agent. |
+| [Agentic Weather](90-example-weather.md) | Run a bounded model/tool feedback loop with verified weather-data aggregates. |
 | [LLM-in-Sandbox](70-example-llm-in-sandbox.md) | Train a general agent with computer and code execution tools. |
 | [Coding Agent](75-example-coding-agent.md) | Train a coding agent using repository tests as feedback. |
 | [Coding Agent: MoE](76-example-coding-agent-moe.md) | Train Qwen3.5-35B-A3B with Megatron and R3. |
