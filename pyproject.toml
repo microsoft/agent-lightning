@@ -59,6 +59,9 @@ Issues = "https://github.com/microsoft/agent-lightning/issues"
 torch = [
   { index = "pytorch-cpu", group = "verl-cpu" },
 ]
+torchvision = [
+  { index = "pytorch-cpu", group = "verl-cpu" },
+]
 
 [[tool.uv.index]]
 name = "pypi"
@@ -120,6 +123,7 @@ dev = [
 verl-cpu = [
     "verl>=0.7.1,<0.9.0",
     "torch",
+    "torchvision",
     "ray",
     "tensordict",
     "datasets",
