@@ -39,11 +39,15 @@ def float_eval(input_str: str) -> float:
     4500.0
     >>> float_eval("1,234,567.5")
     1234567.5
+    >>> round(float_eval("log(8,512)"), 4)
+    0.3333
     """
     if " = around " in input_str:
         input_str = input_str.split(" = around ")[0]
-    # Without this, sympy parses "4,500" as the tuple (4, 500).
-    input_str = re.sub(r"(?<![.\d])\d{1,3}(?:,\d{3})+(?!\d)", lambda m: m.group().replace(",", ""), input_str)
+    # Without this, sympy parses "4,500" as the tuple (4, 500). Only a bare
+    # grouped number is touched, so commas between function arguments stay.
+    if re.fullmatch(r"\s*[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?\s*", input_str):
+        input_str = input_str.replace(",", "")
     expr = sympy.parse_expr(input_str, evaluate=True)
     return float(expr.evalf())
 
