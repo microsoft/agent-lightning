@@ -101,4 +101,4 @@ files and records each file's URL and SHA256. Weather data is subject to
 [Meteostat's licensing terms](https://dev.meteostat.net/terms.html), including
 CC BY-NC 4.0 for the bulk data; check suitability before commercial use.
 No downloaded weather data is included in the source. The sample does not
-forecast, train a model, run arbitrary code, or claim Azure/GPU performance.
+forecast, train a model, run arbitrary code, or claim hosted-service/GPU performance.
