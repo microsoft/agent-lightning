@@ -174,13 +174,18 @@ async def forward_request(
 
 
 def _pop_routed_experts(response_body: dict[str, Any]) -> Any:
+    """Remove routing tensors from every choice and keep the first one for the event."""
     choices = response_body.get("choices")
     if not isinstance(choices, list):
         return None
+    routed_experts: Any = None
     for choice in choices:
-        if isinstance(choice, dict) and (routed_experts := choice.pop("routed_experts", None)) is not None:
-            return routed_experts
-    return None
+        if not isinstance(choice, dict):
+            continue
+        popped = choice.pop("routed_experts", None)
+        if routed_experts is None:
+            routed_experts = popped
+    return routed_experts
 
 
 async def _send_upstream_with_retries(
