@@ -2,7 +2,20 @@
 
 Agent Lightning v1.0 adds its configuration on top of `verl`'s `ppo_trainer` Hydra configuration. The complete default configuration from `agentlightning/verl/config.yaml` is shown below. The following sections explain these settings in detail.
 
-Complete default configuration added by Agent Lightning:
+## Which RL algorithms can I run?
+
+The trainer uses `verl` to compute advantages. Choose the estimator with `algorithm.adv_estimator` and the actor's training objective with `actor_rollout_ref.actor.policy_loss.loss_mode`. The examples below show how the two settings work together.
+
+| Example | Advantage estimator | Policy loss |
+|---|---|---|
+| [Calc-X](50-example-calc-x.md) | GRPO (`grpo`) | `per_rollout_mean` |
+| [LLM-in-Sandbox](70-example-llm-in-sandbox.md) | RLOO (`rloo`) | `per_rollout_mean` |
+| [Coding Agent MoE](76-example-coding-agent-moe.md) | `grpo` | `cispo_per_rollout_mean` |
+| [Score Centering](85-example-score-centering.md) with `--baseline sc` | `grpo` | `score_centering` |
+
+These are example configurations. Other estimators in `verl` may require additional trainer support. For example, Agent Lightning's trainer does not implement the ReMax baseline.
+
+## Default configuration
 
 ```yaml
 algorithm:
