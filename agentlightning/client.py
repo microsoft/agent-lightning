@@ -51,15 +51,18 @@ class AgentLightningSyncClient(httpx.Client):
         )
 
     def get(self, *args: Any, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        last_exc: Exception | None = None
+        """Back off on transport failures except for invalid local requests and unsupported protocols."""
         for attempt in range(self.max_retries + 1):
             try:
                 return super().get(*args, **kwargs)
-            except Exception as exc:
-                last_exc = exc
+            except (httpx.UnsupportedProtocol, httpx.LocalProtocolError):
+                raise
+            except httpx.TransportError as exc:
                 print(f"GET failed (attempt {attempt + 1}/{self.max_retries + 1}): {exc}")
-        assert last_exc is not None
-        raise last_exc
+                if attempt == self.max_retries:
+                    raise
+                time.sleep(min(2 ** (attempt + 1), 30))
+        raise ValueError("max_retries must be non-negative")
 
     def post_with_retry(self, *args: Any, **kwargs: Any) -> httpx.Response:
         """POST with retry + backoff, raising on non-2xx. Only for idempotent endpoints.
