@@ -1,6 +1,6 @@
 {
-  "name": "agent-lightning",
-  "displayName": "Agent Lightning",
+  "name": "agent-opt",
+  "displayName": "Agent Optimization",
   "description": "Turns coding agents into agent optimizers that improve accuracy, cost, latency, and reliability against a benchmark.",
   "author": {
     "name": "Agent Lightning Team"

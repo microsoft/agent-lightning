@@ -16,6 +16,8 @@ The dataset is generated with PIL at startup — there is nothing to download:
 - The agent sends the image (as a base64 `image_url` content part) plus the question "How many red circles are in the image?" to the proxied VLM.
 - A rule-based reward scores the answer: 1.0 if the first integer in the reply equals the true circle count, 0.0 otherwise.
 
+For images already stored on the trainer host, construct each `image_url` with `Path("images/frame 1.png").resolve().as_uri()` (from `pathlib`). Local file URIs preserve spaces, Unicode, and literal percent characters in filenames.
+
 Any mrope VLM supported by verl works; pass `--model` to change the default model.
 
 ## Training
@@ -46,6 +48,14 @@ Multimodal training requires `agentlightning.trace_aggregator.level: transition`
 - Rollout replies converge towards the correct count and `training/reward` climbs from chance level (~0.2) towards 1.0.
 - At each training step the batch carries `multi_modal_inputs` in `non_tensor_batch` and `position_ids` with `dim() == 3` (mrope). To see the vision tensors reach the model forward, log `model_inputs` keys in verl's `prepare_model_inputs` — `pixel_values` and `image_grid_thw` should be present.
 - Without the multimodal data path (or with images silently dropped), training still runs but the warning `rollout traces contain images but RolloutAdapter has no processor` appears and the vision signal never reaches the training forward.
+
+## Multi-agent workflows and video
+
+Your rollout harness can coordinate several agents, such as one that describes sampled frames and one that answers a question. Point the roles whose calls should contribute to training at the same rollout-specific `AGL_OPENAI_BASE_URL`. The Gateway records their model calls under the same rollout. With [transition aggregation](20-trainer-configuration.md#transition-mode), each retained call becomes a training row that shares the rollout's final reward.
+
+A VERL run updates a single policy configured by `actor_rollout_ref.model.path`, even when several roles call it. The [Gateway](25-api-gateway-configuration.md#proxy-settings) routes those calls to its configured model. If a helper uses a fixed model, call that model's inference endpoint directly and pass its output to the trainable roles as context.
+
+This example uses one synthetic image per question. The built-in training adapter's visual input path is limited to images. To use it with video data, sample frames in your harness and send them as separate `image_url` content parts to a model that accepts multiple images. Keep `transition` aggregation for image-bearing requests.
 
 ## Troubleshooting
 

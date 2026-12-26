@@ -9,6 +9,7 @@ import io
 import json
 import zipfile
 from typing import Any, cast
+from urllib.request import url2pathname
 
 import numpy as np
 import torch
@@ -19,15 +20,15 @@ from agentlightning.verl.agl_rollout_manager import CompletedRollout
 
 _TRACE_MERGE_MISMATCH_WANDB_LIMIT = 100
 _TRACE_MERGE_MISMATCH_TEXT_LIMIT = 4000
+_TRACE_MERGE_MISMATCH_TOKEN_LIMIT = 128
 _ROLLOUT_TRAJECTORY_WANDB_LIMIT = 24
+_TRACE_MERGE_MISMATCH_CLASSIFICATION_COLUMNS = ("template_mismatch", "retoken_mismatch", "others_mismatch")
 _TRACE_MERGE_MISMATCH_COLUMNS = [
     "global_steps",
     "rollout_id",
     "data_id",
     "turn_index",
-    "template_mismatch",
-    "retoken_mismatch",
-    "others_mismatch",
+    *_TRACE_MERGE_MISMATCH_CLASSIFICATION_COLUMNS,
     "prompt_length",
     "response_length",
     "previous_trace_length",
@@ -41,6 +42,14 @@ _ROLLOUT_TRAJECTORY_COLUMNS = [
     "trajectory_artifact_path",
     "row_count",
 ]
+
+
+def _score_centering(response: dict[str, Any]) -> dict[str, Any] | None:
+    ids = response.get("score_centering_token_ids")
+    log_probs = response.get("score_centering_log_probs")
+    if ids is None or log_probs is None:
+        return None
+    return {"token_ids": list(ids), "log_probs": list(log_probs)}
 
 
 def ids_startswith(full_ids: list[int], prefix_ids: list[int]) -> bool:
@@ -58,6 +67,39 @@ def _decode_token_ids(tokenizer: Any | None, ids: list[int]) -> str:
     else:
         text = " ".join(str(i) for i in ids)
     return text
+
+
+def _classify_trace_merge_mismatch(
+    tokenizer: Any | None, previous_ids: list[int], prompt_ids: list[int]
+) -> tuple[bool, bool, bool]:
+    """Return diagnostic (template, retokenization, other) flags, never merge decisions.
+
+    Compare complete short inputs only; long or unrecognized cases stay other.
+    Template causes are not inferred, and no extra full-history decoding is done.
+    """
+    if (
+        tokenizer is None
+        or not previous_ids
+        or not prompt_ids
+        or len(previous_ids) > _TRACE_MERGE_MISMATCH_TOKEN_LIMIT
+        or len(prompt_ids) > _TRACE_MERGE_MISMATCH_TOKEN_LIMIT
+    ):
+        return False, False, True
+    try:
+        try:
+            previous_text = tokenizer.decode(previous_ids, skip_special_tokens=False)
+            prompt_text = tokenizer.decode(prompt_ids, skip_special_tokens=False)
+        except TypeError:
+            previous_text = tokenizer.decode(previous_ids)
+            prompt_text = tokenizer.decode(prompt_ids)
+    except Exception:
+        return False, False, True
+    if not isinstance(previous_text, str) or not isinstance(prompt_text, str):
+        return False, False, True
+    if previous_text and prompt_text.startswith(previous_text):
+        return False, True, False
+
+    return False, False, True
 
 
 def _decode_trace_text(tokenizer: Any | None, ids: list[int]) -> str:
@@ -114,15 +156,22 @@ def _build_zipped_jsonl(records: list[dict[str, Any]], jsonl_name: str) -> bytes
     return buffer.getvalue()
 
 
-def _upload_trace_merge_mismatches_to_wandb(rows: list[dict[str, Any]], global_steps: int) -> None:
+def _upload_trace_merge_mismatches_to_wandb(
+    rows: list[dict[str, Any]], global_steps: int, *, include_classification: bool
+) -> None:
     try:
         import wandb
 
         if wandb.run is None:
             return
-        table = wandb.Table(columns=cast(list[str | int], _TRACE_MERGE_MISMATCH_COLUMNS))
+        columns = [
+            column
+            for column in _TRACE_MERGE_MISMATCH_COLUMNS
+            if include_classification or column not in _TRACE_MERGE_MISMATCH_CLASSIFICATION_COLUMNS
+        ]
+        table = wandb.Table(columns=cast(list[str | int], columns))
         for row in rows:
-            table.add_data(*(row.get(column) for column in _TRACE_MERGE_MISMATCH_COLUMNS))
+            table.add_data(*(row.get(column) for column in columns))
         wandb.log({"training/trace_merge_mismatches": table}, step=global_steps)
     except Exception as exc:
         print(f"Warning: failed to upload trace merge mismatches to wandb: {exc}")
@@ -191,15 +240,15 @@ def _build_routed_experts_batch(
     max_response_length: int,
     device: torch.device,
 ) -> torch.Tensor:
-    decoded = [np.load(io.BytesIO(base64.b64decode(payload)), allow_pickle=False) for payload, _, _, _ in rows]
-    batch = torch.zeros(
-        (len(rows), max_prompt_length + max_response_length, *decoded[0].shape[1:]),
-        dtype=torch.uint8,
-        device=device,
-    )
-    for index, (routes, (_, original_prompt_length, prompt_length, response_length)) in enumerate(
-        zip(decoded, rows, strict=True)
-    ):
+    batch: torch.Tensor | None = None
+    for index, (payload, original_prompt_length, prompt_length, response_length) in enumerate(rows):
+        routes = np.load(io.BytesIO(base64.b64decode(payload)), allow_pickle=False)
+        if batch is None:
+            batch = torch.zeros(
+                (len(rows), max_prompt_length + max_response_length, *routes.shape[1:]),
+                dtype=torch.uint8,
+                device=device,
+            )
         if len(routes) < original_prompt_length + response_length - 1:
             raise RuntimeError("R3 routed_experts is shorter than its token sequence")
         routes = torch.from_numpy(routes).to(device=device, dtype=torch.uint8)
@@ -210,6 +259,9 @@ def _build_routed_experts_batch(
         batch[index, max_prompt_length : max_prompt_length + response_routes] = routes[
             original_prompt_length : original_prompt_length + response_routes
         ]
+        # Release the NumPy-backed tensor before decoding the next row.
+        del routes
+    assert batch is not None
     return batch
 
 
@@ -247,7 +299,7 @@ def _load_pil_image(url: str) -> Any:
         _, _, payload = url.partition(",")
         return Image.open(io.BytesIO(base64.b64decode(payload))).convert("RGB")
     if url.startswith("file://"):
-        return Image.open(url[len("file://") :]).convert("RGB")
+        return Image.open(url2pathname(url.removeprefix("file:"))).convert("RGB")
     if url.startswith(("http://", "https://")):
         # [multimodal-patch] Remote images are fetched from the trainer process with
         # content-type and size validation.
@@ -385,6 +437,8 @@ class RolloutAdapter:
         tokenizer: Any | None = None,
         processor: Any | None = None,  # [multimodal-patch] HF processor; None keeps text-only behavior
         require_routed_experts: bool = False,
+        require_score_centering: bool = False,
+        classify_trace_merge_mismatches: bool = False,
     ) -> None:
         self.max_prompt_length = max_prompt_length
         self.max_response_length = max_response_length
@@ -396,6 +450,8 @@ class RolloutAdapter:
         self.tokenizer = tokenizer
         self.processor = processor  # [multimodal-patch]
         self.require_routed_experts = require_routed_experts
+        self.require_score_centering = require_score_centering
+        self.classify_trace_merge_mismatches = classify_trace_merge_mismatches
 
     def get_train_data_batch(
         self,
@@ -441,6 +497,7 @@ class RolloutAdapter:
         turn_index_list: list[int] = []
         is_drop_list: list[bool] = []
         response_log_probs_list: list[list[float] | None] = []
+        support_rows: list[dict[str, Any] | None] = []
         routed_experts_rows: list[tuple[str, int, int, int] | None] = []
         image_urls_list: list[list[str] | None] = []  # [multimodal-patch] per kept training row
         n_trunc_sample_because_of_response = 0
@@ -459,6 +516,7 @@ class RolloutAdapter:
             reward: float,
             response_mask: list[int] | None = None,
             response_log_probs: list[float] | None = None,
+            support: dict[str, Any] | None = None,
             routed_experts: str | None = None,
             image_urls: list[str] | None = None,  # [multimodal-patch]
         ) -> None:
@@ -479,6 +537,8 @@ class RolloutAdapter:
                     response_mask = response_mask[:response_limit]
                 if response_log_probs is not None:
                     response_log_probs = response_log_probs[:response_limit]
+                if support is not None:
+                    support = {key: values[:response_limit] for key, values in support.items()}
                 n_trunc_sample_because_of_response += 1
 
             if response_log_probs is not None and len(response_log_probs) != len(response_ids):
@@ -490,6 +550,11 @@ class RolloutAdapter:
                 return
             if self.require_routed_experts and routed_experts is None:
                 raise RuntimeError(f"R3 requires routed_experts for rollout {rollout_id}")
+            if self.require_score_centering:
+                if support is None or response_log_probs is None:
+                    raise ValueError(f"Missing score centering data for rollout {rollout_id}")
+                if any(len(values) != len(response_ids) for values in support.values()):
+                    raise ValueError("Score centering data and response token lengths differ")
 
             one_input_ids, one_input_attention_mask = get_left_padded_ids_and_attention_mask(
                 prompt_ids, self.max_prompt_length, self.pad_token_id
@@ -510,6 +575,7 @@ class RolloutAdapter:
                 response_mask_list.append(one_response_mask)
 
             response_log_probs_list.append(response_log_probs)
+            support_rows.append(support)
             routed_experts_rows.append(
                 (routed_experts, original_prompt_length, len(prompt_ids), len(response_ids))
                 if routed_experts is not None
@@ -546,6 +612,7 @@ class RolloutAdapter:
                         response_ids=response_ids,
                         reward=final_reward,
                         response_log_probs=log_probs,
+                        support=_score_centering(triplet.response),
                         routed_experts=triplet.response.get("routed_experts"),
                         image_urls=triplet.image_urls,  # [multimodal-patch]
                     )
@@ -558,7 +625,10 @@ class RolloutAdapter:
                 current_context = current_prompt_ids + current_response_ids
                 current_response_mask = [1] * len(current_response_ids)
                 current_response_log_probs: list[float] | None = first_triplet.response["log_probs"]
+                if current_response_log_probs is not None:
+                    current_response_log_probs = list(current_response_log_probs)
                 current_routed_experts = first_triplet.response.get("routed_experts")
+                current_support = _score_centering(first_triplet.response)
                 response_len_per_turn_list.append(len(current_response_ids))
                 merged_group_count = 0
 
@@ -576,6 +646,9 @@ class RolloutAdapter:
                             current_response_mask += [0] * len(observation_ids)
                             if current_response_log_probs is not None:
                                 current_response_log_probs += [0.0] * len(observation_ids)
+                            if current_support is not None:
+                                for values in current_support.values():
+                                    values.extend([[] for _ in observation_ids])
                         current_response_ids += response_ids
                         current_response_mask += [1] * len(response_ids)
                         if current_response_log_probs is not None:
@@ -584,28 +657,40 @@ class RolloutAdapter:
                             else:
                                 current_response_log_probs += list(log_probs)
                         current_context = next_context
+                        next_support = _score_centering(triplet.response)
+                        if current_support is not None and next_support is not None:
+                            for key in current_support:
+                                current_support[key].extend(next_support[key])
+                        else:
+                            current_support = None
                         current_routed_experts = triplet.response.get("routed_experts")
                         continue
 
                     if len(merge_mismatch_rows) < _TRACE_MERGE_MISMATCH_WANDB_LIMIT:
-                        merge_mismatch_rows.append(
-                            {
-                                "global_steps": global_steps,
-                                "rollout_id": rollout.rollout_id,
-                                "data_id": rollout.data_id,
-                                "turn_index": turn_index,
-                                # Token-prefix failures are classified as other mismatches.
-                                "template_mismatch": False,
-                                "retoken_mismatch": False,
-                                "others_mismatch": True,
-                                "prompt_length": len(prompt_ids),
-                                "response_length": len(response_ids),
-                                "previous_trace_length": len(current_context),
-                                "current_trace_length": len(next_context),
-                                "previous_trace": _decode_trace_text(self.tokenizer, current_context),
-                                "current_trace": _decode_trace_text(self.tokenizer, next_context),
-                            }
+                        mismatch_row = {
+                            "global_steps": global_steps,
+                            "rollout_id": rollout.rollout_id,
+                            "data_id": rollout.data_id,
+                            "turn_index": turn_index,
+                            "prompt_length": len(prompt_ids),
+                            "response_length": len(response_ids),
+                            "previous_trace_length": len(current_context),
+                            "current_trace_length": len(next_context),
+                        }
+                        if self.classify_trace_merge_mismatches:
+                            template_mismatch, retoken_mismatch, others_mismatch = _classify_trace_merge_mismatch(
+                                self.tokenizer, current_context, prompt_ids
+                            )
+                            mismatch_row.update(
+                                template_mismatch=template_mismatch,
+                                retoken_mismatch=retoken_mismatch,
+                                others_mismatch=others_mismatch,
+                            )
+                        mismatch_row.update(
+                            previous_trace=_decode_trace_text(self.tokenizer, current_context),
+                            current_trace=_decode_trace_text(self.tokenizer, next_context),
                         )
+                        merge_mismatch_rows.append(mismatch_row)
 
                     append_training_row(
                         rollout_id=rollout.rollout_id,
@@ -616,6 +701,7 @@ class RolloutAdapter:
                         reward=final_reward,
                         response_mask=current_response_mask,
                         response_log_probs=current_response_log_probs,
+                        support=current_support,
                         routed_experts=current_routed_experts,
                     )
                     merged_group_count += 1
@@ -625,8 +711,9 @@ class RolloutAdapter:
                     current_prompt_ids = list(prompt_ids)
                     current_response_ids = list(response_ids)
                     current_response_mask = [1] * len(response_ids)
-                    current_response_log_probs = log_probs
+                    current_response_log_probs = list(log_probs) if log_probs is not None else None
                     current_routed_experts = triplet.response.get("routed_experts")
+                    current_support = _score_centering(triplet.response)
 
                 append_training_row(
                     rollout_id=rollout.rollout_id,
@@ -637,6 +724,7 @@ class RolloutAdapter:
                     reward=final_reward,
                     response_mask=current_response_mask,
                     response_log_probs=current_response_log_probs,
+                    support=current_support,
                     routed_experts=current_routed_experts,
                 )
                 merged_group_count += 1
@@ -650,7 +738,9 @@ class RolloutAdapter:
             reward_fillna_value=self.reward_fillna_value,
             limit=_ROLLOUT_TRAJECTORY_WANDB_LIMIT,
         )
-        _upload_trace_merge_mismatches_to_wandb(merge_mismatch_rows, global_steps)
+        _upload_trace_merge_mismatches_to_wandb(
+            merge_mismatch_rows, global_steps, include_classification=self.classify_trace_merge_mismatches
+        )
         _upload_compact_rollout_trajectories_to_wandb(rollout_trajectory_records, global_steps)
 
         n_sample = len(input_ids_list)
@@ -771,13 +861,16 @@ class RolloutAdapter:
             print("Warning: Mixed rollout log_probs availability, omitting rollout_log_probs from batch.")
 
         is_drop_mask = torch.BoolTensor(is_drop_list).to(self.device)
-        scores = torch.tensor(reward_list, dtype=torch.bfloat16).to(self.device)
+        # Preserve fractional reward differences used by advantage estimators.
+        scores = torch.tensor(reward_list, dtype=torch.float32).to(self.device)
 
-        token_level_scores = torch.zeros_like(attention_mask, dtype=scores.dtype)
-        token_positions = torch.arange(attention_mask.shape[-1], device=attention_mask.device).unsqueeze(0)
-        eos_mask_idx = torch.argmax(token_positions * attention_mask, dim=-1)
-        token_level_scores[torch.arange(n_sample), eos_mask_idx] = scores
-        token_level_scores = token_level_scores[:, -self.max_response_length :]
+        # Truncation can leave a trajectory ending in masked tool observations.
+        # Keep the outcome on a generated token so masked-return estimators see it.
+        score_mask = batch_response_mask if batch_response_mask is not None else response_attention_mask
+        token_level_scores = torch.zeros_like(score_mask, dtype=scores.dtype)
+        token_positions = torch.arange(score_mask.shape[-1], device=score_mask.device).unsqueeze(0)
+        last_response_idx = torch.argmax(token_positions * score_mask, dim=-1)
+        token_level_scores[torch.arange(n_sample, device=scores.device), last_response_idx] = scores
 
         batch_dict = {
             "prompts": batch_input_ids,
@@ -810,6 +903,10 @@ class RolloutAdapter:
         data_proto = DataProto(batch=batch)
         data_proto.non_tensor_batch["data_id_list"] = np.array(data_id_list)
         data_proto.non_tensor_batch["rollout_id_list"] = np.array(rollout_id_list)
+        if self.require_score_centering:
+            # Preserve variable supports through row selection, rank dispatch and
+            # microbatch slicing; pad only the active positions inside the worker.
+            data_proto.non_tensor_batch["score_centering"] = np.array(support_rows, dtype=object)
         if level == "transition":
             data_proto.non_tensor_batch["turn_index_list"] = np.array(turn_index_list)
         if multi_modal_inputs_list is not None:

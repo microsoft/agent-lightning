@@ -72,6 +72,17 @@ run_ppo(config, train_dataset=train_dataset, val_dataset=val_dataset)
 
 `run_ppo` accepts non-empty in-memory sequences as `train_dataset` and `val_dataset`. Each element is read as a JSON-like object. When the trainer creates a rollout, each element in the list becomes the rollout's `input` field. The Controller can then map fields from `input` into the agent's environment or Kubernetes Job template.
 
+### Validation batch size
+
+Agent Lightning requires the inherited VERL default `data.val_batch_size: null` (Python `None`). VERL uses the entire validation dataset as one dataloader batch, so the reported validation metrics cover the full dataset.
+
+```yaml
+data:
+  val_batch_size: null
+```
+
+`run_ppo` rejects non-null values before accessing Ray. To reset a command-line override, use `data.val_batch_size=null`; the string `"None"` is not equivalent to `null`.
+
 ## Rollout execution
 
 The Controller has two execution modes: `local` and `k8s`. Configure the matching section below, and the Controller reads that section according to its running mode.
@@ -133,11 +144,18 @@ The left side of the diagram shows traditional agentic RL, where each rollout co
 agentlightning:
   trace_aggregator:
     level: trajectory
+    classify_trace_merge_mismatches: false
     trajectory_max_prompt_length: 2048
     trajectory_max_response_length: 8192
 ```
 
 The aggregator automatically merges consecutive calls when the next prompt starts with the exact token sequence of the previous prompt and response. Tokens added between calls, such as tool observations, are retained as context but masked from the policy loss. If exact token-prefix continuity is broken, the aggregator starts a new training row instead of merging incompatible calls.
+
+Set `agentlightning.trace_aggregator.classify_trace_merge_mismatches=true` to enable retokenization hints when debugging. It defaults to `false`: the table omits `template_mismatch`, `retoken_mismatch` and `others_mismatch`, and no extra classifier decoding occurs. Trace text, lengths and mismatch counts are still recorded. Existing trace-text and trajectory-summary logging still decode tokens; the switch does not disable that pre-existing logging.
+
+When enabled, for up to 100 such failures per batch, `training/trace_merge_mismatches` reports `retoken_mismatch` when the decoded next prompt still starts with the decoded previous prompt and response. This check only runs when both complete token sequences contain at most 128 tokens, limiting the extra decoding to short inputs. Longer inputs, absent tokenizers, decoding failures and other unrecognized cases remain `others_mismatch`.
+
+`template_mismatch` remains false: no template normalization or root-cause inference is attempted. These flags are diagnostic hints, not proof of a cause. Classification never changes the strict token-prefix split or the resulting training tensors; long trajectories may therefore have retokenization mismatches that are still reported as `other`.
 
 In this mode:
 
