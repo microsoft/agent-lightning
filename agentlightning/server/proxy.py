@@ -174,16 +174,16 @@ async def forward_request(
 
 
 def _pop_routed_experts(response_body: dict[str, Any]) -> Any:
-    """Remove routing tensors from every choice and keep the first one for the event."""
+    """Strip all routing tensors, keeping only the one matching the first choice's tokens."""
     choices = response_body.get("choices")
     if not isinstance(choices, list):
         return None
     routed_experts: Any = None
-    for choice in choices:
+    for index, choice in enumerate(choices):
         if not isinstance(choice, dict):
             continue
         popped = choice.pop("routed_experts", None)
-        if routed_experts is None:
+        if index == 0:
             routed_experts = popped
     return routed_experts
 

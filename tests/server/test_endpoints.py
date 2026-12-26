@@ -410,14 +410,17 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     assert events[0]["data"]["response_token_ids"] == [2]
 
 
-def test_proxy_strips_routed_experts_from_every_choice(client: TestClient, auth_headers: dict[str, str], monkeypatch):
+@pytest.mark.parametrize("first_routes", ["routes-0", None])
+def test_proxy_strips_routed_experts_from_every_choice(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch, first_routes: str | None
+):
     async def fake_upstream(*, client: httpx.AsyncClient, url: str, body: dict) -> httpx.Response:
         return httpx.Response(
             200,
             json={
                 "prompt_token_ids": [1],
                 "choices": [
-                    {"message": {"content": "a"}, "token_ids": [2], "routed_experts": "routes-0"},
+                    {"message": {"content": "a"}, "token_ids": [2], "routed_experts": first_routes},
                     {"message": {"content": "b"}, "token_ids": [3], "routed_experts": "routes-1"},
                 ],
             },
@@ -445,7 +448,15 @@ def test_proxy_strips_routed_experts_from_every_choice(client: TestClient, auth_
         params={"event_type": "model_request", "include_routed_experts": "true"},
         headers=auth_headers,
     ).json()
-    assert captured[0]["data"]["routed_experts"] == "routes-0"
+    assert captured[0]["data"]["routed_experts"] == first_routes
+
+    triplet = client.get(
+        f"/api/rollouts/{rollout['rollout_id']}/events",
+        params={"event_type": "model_request", "format": "triplet"},
+        headers=auth_headers,
+    ).json()[0]["data"]
+    assert triplet["response_token_ids"] == [2]
+    assert triplet.get("routed_experts") == first_routes
 
     events = client.get(
         f"/api/rollouts/{rollout['rollout_id']}/events",
