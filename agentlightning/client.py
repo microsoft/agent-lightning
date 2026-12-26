@@ -51,10 +51,12 @@ class AgentLightningSyncClient(httpx.Client):
         )
 
     def get(self, *args: Any, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        """Back off between transport failures, returning HTTP responses as received."""
+        """Back off on transport failures except for invalid local requests and unsupported protocols."""
         for attempt in range(self.max_retries + 1):
             try:
                 return super().get(*args, **kwargs)
+            except (httpx.UnsupportedProtocol, httpx.LocalProtocolError):
+                raise
             except httpx.TransportError as exc:
                 print(f"GET failed (attempt {attempt + 1}/{self.max_retries + 1}): {exc}")
                 if attempt == self.max_retries:

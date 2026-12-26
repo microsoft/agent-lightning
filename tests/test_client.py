@@ -88,6 +88,26 @@ def test_sync_get_does_not_sleep_after_the_last_attempt(monkeypatch: pytest.Monk
     assert delays == [2, 4]
 
 
+@pytest.mark.parametrize("error", [httpx.UnsupportedProtocol, httpx.LocalProtocolError])
+def test_sync_get_does_not_retry_invalid_requests(
+    error: type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+    delays: list[float] = []
+    monkeypatch.setattr("agentlightning.client.time.sleep", delays.append)
+
+    def reject(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise error("invalid request", request=request)
+
+    with AgentLightningSyncClient(transport=httpx.MockTransport(reject)) as client, pytest.raises(error):
+        client.get("https://example.test")
+
+    assert attempts == 1
+    assert delays == []
+
+
 def test_sync_get_returns_error_status_without_replaying(monkeypatch: pytest.MonkeyPatch) -> None:
     delays: list[float] = []
     monkeypatch.setattr("agentlightning.client.time.sleep", delays.append)
