@@ -410,6 +410,63 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     assert events[0]["data"]["response_token_ids"] == [2]
 
 
+@pytest.mark.parametrize("first_routes", ["routes-0", None])
+def test_proxy_strips_routed_experts_from_every_choice(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch, first_routes: str | None
+):
+    async def fake_upstream(*, client: httpx.AsyncClient, url: str, body: dict) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "prompt_token_ids": [1],
+                "choices": [
+                    {"message": {"content": "a"}, "token_ids": [2], "routed_experts": first_routes},
+                    {"message": {"content": "b"}, "token_ids": [3], "routed_experts": "routes-1"},
+                ],
+            },
+            headers={"content-type": "application/json"},
+        )
+
+    monkeypatch.setattr("agentlightning.server.proxy._send_upstream_with_retries", fake_upstream)
+    rollout = _rollout(client, auth_headers)
+    client.post(
+        "/api/models",
+        json=[{"model": MODEL_NAME, "endpoint": "http://model.test/v1", "version": 3}],
+        headers=auth_headers,
+    )
+
+    proxied = client.post(
+        f"/proxy/rollout/{rollout['rollout_id']}/attempt/0/mode/train/openai/v1/chat/completions",
+        json={"messages": [{"role": "user", "content": "hi"}], "n": 2},
+        headers=auth_headers,
+    )
+    assert proxied.status_code == 200
+    assert [choice["message"]["content"] for choice in proxied.json()["choices"]] == ["a", "b"]
+    assert all("routed_experts" not in choice for choice in proxied.json()["choices"])
+    captured = client.get(
+        f"/api/rollouts/{rollout['rollout_id']}/events",
+        params={"event_type": "model_request", "include_routed_experts": "true"},
+        headers=auth_headers,
+    ).json()
+    assert captured[0]["data"]["routed_experts"] == first_routes
+
+    triplet = client.get(
+        f"/api/rollouts/{rollout['rollout_id']}/events",
+        params={"event_type": "model_request", "format": "triplet"},
+        headers=auth_headers,
+    ).json()[0]["data"]
+    assert triplet["response_token_ids"] == [2]
+    assert triplet.get("routed_experts") == first_routes
+
+    events = client.get(
+        f"/api/rollouts/{rollout['rollout_id']}/events",
+        params={"event_type": "model_request", "include_routed_experts": "false"},
+        headers=auth_headers,
+    ).json()
+    assert "routed_experts" not in events[0]["data"]
+    assert all("routed_experts" not in choice for choice in events[0]["data"]["response"]["choices"])
+
+
 @pytest.mark.parametrize("payload", ['"bad"', "[]", "42", "null"])
 def test_proxy_rejects_non_object_json_body(
     client: TestClient,
