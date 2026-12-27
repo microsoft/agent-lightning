@@ -184,6 +184,7 @@ class AglRolloutManagerBase:
         model: str,
         step: int,
         train_rollout_n: int = 1,
+        trace_aggregator_level: str = "transition",
         rollout_timeout_seconds: float = 1200.0,
         poll_interval_seconds: float = 1.0,
         hooks: RolloutHooks | None = None,
@@ -194,6 +195,7 @@ class AglRolloutManagerBase:
         self._model = model
         self._step = step
         self._train_rollout_n = train_rollout_n
+        self._trace_aggregator_level = trace_aggregator_level
         self._poll_interval_seconds = poll_interval_seconds
         self._hooks = hooks
         self._rollout_config: dict[str, Any] = {"timeout_seconds": int(rollout_timeout_seconds)}
@@ -340,6 +342,9 @@ class AglRolloutManagerBase:
 
         # Preassigned ids make batch creation safe to retry without duplicates.
         payload = [request.model_dump(mode="json", exclude_none=True) for request in rollout_requests]
+        # Communicate the trainer's row semantics even if an enqueue hook replaced the metadata.
+        for item in payload:
+            item.setdefault("metadata", {})["trace_aggregator_level"] = self._trace_aggregator_level
         response = self.client.post_with_retry("/api/rollouts", json=payload)
         created = [Rollout.model_validate(item) for item in response.json()]
         assert len(created) == len(rollout_requests), (

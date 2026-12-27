@@ -22,39 +22,40 @@ def _not_found(rollout_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"Rollout not found: {rollout_id}")
 
 
-def _drop_superseded_routed_experts(events: list[Event], event_type: str, data: dict[str, Any]) -> None:
-    """Keep only the last route tensor in each mergeable trajectory."""
-    if event_type != "model_request" or data.get("routed_experts") is None:
-        return
-
+def _drop_superseded_routed_experts(events: list[Event], data: dict[str, Any], *, trajectory: bool) -> None:
+    """Release routes only for a true retry or an adjacent merged trajectory turn."""
     prompt_ids, _ = request_token_ids(data)
     images = request_image_urls(data)
     key = prompt_key(prompt_ids, images)
     if key is None:
         return
+
     for index in range(len(events) - 1, -1, -1):
         previous = events[index]
         if previous.event_type != "model_request":
             continue
-        if "routed_experts" not in previous.data:
+        if previous.data.get("routed_experts") is not None:
+            previous_ids, response_ids = request_token_ids(previous.data)
+            if images and previous_ids != prompt_ids:
+                continue  # Avoid parsing serialized images on unrelated turns.
+            previous_images = request_image_urls(previous.data)
+            previous_key = prompt_key(previous_ids, previous_images)
+            if previous_key == key:
+                events[index] = _without_routed_experts(previous)
+                return
+            if (
+                trajectory
+                and not images
+                and not previous_images
+                and previous_key is not None
+                and isinstance(response_ids, list)
+            ):
+                previous_context = previous_ids + response_ids
+                if prompt_ids[: len(previous_context)] == previous_context:
+                    events[index] = _without_routed_experts(previous)
+        # Image retries can interleave. Text context compaction is adjacent-only.
+        if not images:
             return
-        previous_ids, response_ids = request_token_ids(previous.data)
-        previous_images = request_image_urls(previous.data)
-        previous_key = prompt_key(previous_ids, previous_images)
-        if previous_key is None:
-            return
-        # Image rollouts train per transition. Even a context extension with
-        # the same image needs its own route tensor unless it is a retry.
-        same_prompt = key == previous_key
-        extends_context = False
-        if not images and not previous_images and isinstance(response_ids, list):
-            previous_context = previous_ids + response_ids
-            extends_context = prompt_ids[: len(previous_context)] == previous_context
-        if same_prompt or extends_context:
-            data_without_routes = dict(previous.data)
-            data_without_routes.pop("routed_experts")
-            events[index] = previous.model_copy(update={"data": data_without_routes})
-        return
 
 
 def record_event(rollout_id: str, attempt_id: str, event_type: str, data: dict[str, Any]) -> Event:
@@ -66,7 +67,12 @@ def record_event(rollout_id: str, attempt_id: str, event_type: str, data: dict[s
     if attempt_id not in rid_events:
         rid_events[attempt_id] = []
     attempt_events = rid_events[attempt_id]
-    _drop_superseded_routed_experts(attempt_events, event_type, data)
+    if event_type == "model_request" and data.get("routed_experts") is not None:
+        # A text-only prefix can precede an image. Never infer the aggregation level from it.
+        metadata = _rollouts[rollout_id].metadata.model_extra or {}
+        _drop_superseded_routed_experts(
+            attempt_events, data, trajectory=metadata.get("trace_aggregator_level") == "trajectory"
+        )
 
     event = Event(
         event_type=event_type,

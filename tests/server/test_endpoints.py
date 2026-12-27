@@ -340,7 +340,7 @@ def test_image_retries_and_context_extensions_keep_their_own_routes(client: Test
     post([3, 4], [red, blue], 14)
     post([3, 4], [blue, red], 15)
     post([3, 4], [], 16)
-    post([3, 4, 16, 5], [], 17)  # Text-only context compaction is unchanged.
+    post([3, 4, 16, 5], [], 17)  # Even text-only turns in this rollout train as separate rows.
 
     raw = client.get(f"{url}/events", headers=auth_headers).json()
     assert len(raw) == 8 and "routed_experts" not in raw[0]["data"]
@@ -352,10 +352,51 @@ def test_image_retries_and_context_extensions_keep_their_own_routes(client: Test
         "route-13",
         "route-14",
         "route-15",
-        None,
+        "route-16",
         "route-17",
     ]
     assert "data:image/" not in json.dumps(triplets)
+
+
+def test_interleaved_image_retries_release_only_superseded_routes(client: TestClient, auth_headers: dict[str, str]):
+    rollout_id = _rollout(client, auth_headers)["rollout_id"]
+    url = f"/api/rollouts/{rollout_id}"
+    for token, image in enumerate(["red", "blue", "red", "blue", "red"], start=1):
+        parts = [{"type": "image_url", "image_url": {"url": image}}]
+        data = {
+            "request": {"messages": [{"content": parts}]},
+            "response": {"prompt_token_ids": [7], "choices": [{"token_ids": [token]}]},
+            "routed_experts": f"route-{token}",
+        }
+        client.post(
+            f"{url}/attempt/0/events", json={"event_type": "model_request", "data": data}, headers=auth_headers
+        ).raise_for_status()
+    raw = client.get(f"{url}/events", headers=auth_headers).json()
+    assert [event["data"].get("routed_experts") for event in raw] == [None, None, None, "route-4", "route-5"]
+    triplets = client.get(f"{url}/events?format=triplet", headers=auth_headers).json()
+    assert [event["data"]["routed_experts"] for event in triplets] == ["route-4", "route-5"]
+
+
+@pytest.mark.parametrize("level", [None, "transition", "trajectory"])
+def test_text_route_compaction_requires_trajectory_aggregation(
+    client: TestClient, auth_headers: dict[str, str], level: str | None
+):
+    metadata = {} if level is None else {"trace_aggregator_level": level}
+    rollout = client.post("/api/rollouts", json=[{"input": {}, "metadata": metadata}], headers=auth_headers).json()[0]
+    url = f"/api/rollouts/{rollout['rollout_id']}"
+    for prompt, token in [([1], 2), ([1, 2, 3], 4)]:
+        data = {
+            "response": {"prompt_token_ids": prompt, "choices": [{"token_ids": [token]}]},
+            "routed_experts": f"route-{token}",
+        }
+        client.post(
+            f"{url}/attempt/0/events", json={"event_type": "model_request", "data": data}, headers=auth_headers
+        ).raise_for_status()
+    raw = client.get(f"{url}/events", headers=auth_headers).json()
+    assert [event["data"].get("routed_experts") for event in raw] == [
+        None if level == "trajectory" else "route-2",
+        "route-4",
+    ]
 
 
 @pytest.mark.parametrize("prompt_token_ids", [None, [], [[1]], ["1"], [True], [1.0], "bad-ids", {"token": 1}])

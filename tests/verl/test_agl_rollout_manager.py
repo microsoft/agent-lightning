@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from agentlightning._model_requests import image_urls_from_messages
@@ -50,6 +52,26 @@ def _rollout() -> Rollout:
             updated_at=0.0,
         ),
     )
+
+
+@pytest.mark.parametrize("level", ["transition", "trajectory"])
+def test_enqueue_preserves_hook_metadata_and_sends_aggregation_level(level: str) -> None:
+    hooks = Mock()
+    hooks.on_enqueue.side_effect = lambda request: request.model_copy(update={"metadata": {"task": "qa"}})
+    manager = AglRolloutManagerBase(
+        agl_base_url="http://localhost",
+        agl_key="test",
+        model="model",
+        step=0,
+        trace_aggregator_level=level,
+        hooks=hooks,
+    )
+    with manager.client:
+        post = Mock()
+        post.return_value.json.return_value = [_rollout().model_dump()]
+        manager.client.post_with_retry = post
+        manager._create_rollouts({"prompt": ["hi"]}, is_train=True)
+    assert post.call_args.kwargs["json"][0]["metadata"] == {"task": "qa", "trace_aggregator_level": level}
 
 
 def test_build_completed_rollout_skips_error_and_empty_model_requests() -> None:
