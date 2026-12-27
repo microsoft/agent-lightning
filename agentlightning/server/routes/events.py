@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from fastapi.exceptions import HTTPException
 
+from agentlightning._model_requests import prompt_key, request_image_urls, request_token_ids, superseded_indices
 from agentlightning.schemas import DEFAULT_ATTEMPT_ID, Event, EventCreate
 from agentlightning.server.store import _events, _rollouts
 
@@ -26,17 +27,30 @@ def _drop_superseded_routed_experts(events: list[Event], event_type: str, data: 
     if event_type != "model_request" or data.get("routed_experts") is None:
         return
 
-    current = _trim_model_request(data)
-    prompt_ids = current["prompt_token_ids"]
+    prompt_ids, _ = request_token_ids(data)
+    images = request_image_urls(data)
+    key = prompt_key(prompt_ids, images)
+    if key is None:
+        return
     for index in range(len(events) - 1, -1, -1):
         previous = events[index]
         if previous.event_type != "model_request":
             continue
-        previous_data = _trim_model_request(previous.data)
-        previous_context = previous_data["prompt_token_ids"] + previous_data["response_token_ids"]
-        same_prompt = prompt_ids == previous_data["prompt_token_ids"]
-        extends_context = prompt_ids[: len(previous_context)] == previous_context
-        if (same_prompt or extends_context) and "routed_experts" in previous.data:
+        if "routed_experts" not in previous.data:
+            return
+        previous_ids, response_ids = request_token_ids(previous.data)
+        previous_images = request_image_urls(previous.data)
+        previous_key = prompt_key(previous_ids, previous_images)
+        if previous_key is None:
+            return
+        # Image rollouts train per transition. Even a context extension with
+        # the same image needs its own route tensor unless it is a retry.
+        same_prompt = key == previous_key
+        extends_context = False
+        if not images and not previous_images and isinstance(response_ids, list):
+            previous_context = previous_ids + response_ids
+            extends_context = prompt_ids[: len(previous_context)] == previous_context
+        if same_prompt or extends_context:
             data_without_routes = dict(previous.data)
             data_without_routes.pop("routed_experts")
             events[index] = previous.model_copy(update={"data": data_without_routes})
@@ -130,31 +144,11 @@ def _trim_model_request(data: dict[str, Any]) -> dict[str, Any]:
     per choice. Legacy raw-chunk format (list) is also supported for backward
     compatibility.
     """
+    prompt_token_ids, response_token_ids = request_token_ids(data)
     resp = data.get("response")
-    prompt_token_ids: list[int] = []
-    response_token_ids: list[int] = []
-    response_log_probs: list[float] | None = None
+    choices = resp.get("choices") if isinstance(resp, dict) else None
+    response_log_probs = _extract_choice_log_probs(choices[0]) if choices else None
     routed_experts = data.get("routed_experts")
-
-    if isinstance(resp, dict):
-        prompt_token_ids = resp.get("prompt_token_ids", [])
-        choices = resp.get("choices", [])
-        if choices:
-            if not prompt_token_ids:
-                prompt_token_ids = choices[0].get("prompt_token_ids", [])
-            response_token_ids = choices[0].get("token_ids", [])
-            response_log_probs = _extract_choice_log_probs(choices[0])
-    elif isinstance(resp, list):
-        # Legacy: raw SSE chunks (pre-assembly format, backward compat).
-        for chunk in resp:
-            if not prompt_token_ids and chunk.get("prompt_token_ids"):
-                prompt_token_ids = chunk["prompt_token_ids"]
-            choices = chunk.get("choices", [])
-            if choices:
-                tids = choices[0].get("token_ids")
-                if tids:
-                    response_token_ids.extend(tids)
-
     srv = data.get("server", {})
     trimmed = {
         "prompt_token_ids": prompt_token_ids,
@@ -209,26 +203,16 @@ def _without_routed_experts(event: Event) -> Event:
     return event.model_copy(update={"data": data})
 
 
-def _dedupe_model_requests_by_prompt_token_ids(events: list[Event]) -> list[Event]:
-    """Keep the last request for each valid, non-empty prompt-token key."""
-    last_index_by_prompt: dict[tuple[int, ...], int] = {}
-    kept_indexes: set[int] = set()
-    for index, event in enumerate(events):
-        if event.event_type != "model_request":
-            continue
-        prompt_token_ids = event.data.get("prompt_token_ids", [])
-        if (
-            not isinstance(prompt_token_ids, list)
-            or not prompt_token_ids
-            or any(type(token_id) is not int for token_id in prompt_token_ids)
-        ):
-            # Skip deduplication, not the request, when no valid key exists.
-            kept_indexes.add(index)
-            continue
-        last_index_by_prompt[tuple(prompt_token_ids)] = index
-
-    kept_indexes.update(last_index_by_prompt.values())
-    return [event for index, event in enumerate(events) if event.event_type != "model_request" or index in kept_indexes]
+def _triplet_events(events: list[Event]) -> list[Event]:
+    """Use raw image URLs for retry detection without including them in the triplet view."""
+    trimmed = [_to_triplet_format(event) for event in events]
+    superseded = superseded_indices(
+        prompt_key(triplet.data["prompt_token_ids"], request_image_urls(raw.data))
+        if raw.event_type == "model_request"
+        else None
+        for raw, triplet in zip(events, trimmed, strict=True)
+    )
+    return [event for index, event in enumerate(trimmed) if index not in superseded]
 
 
 @router.post("/rollouts/{rollout_id}/attempt/{attempt_id}/events", response_model=Event)
@@ -250,8 +234,7 @@ async def query_events(
         event_type=event_type,
     )
     if format == "triplet":
-        events = [_to_triplet_format(e) for e in events]
-        events = _dedupe_model_requests_by_prompt_token_ids(events)
+        events = _triplet_events(events)
     if not include_routed_experts:
         events = [_without_routed_experts(event) for event in events]
     return events

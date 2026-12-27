@@ -18,6 +18,8 @@ The dataset is generated with PIL at startup — there is nothing to download:
 
 For images already stored on the trainer host, construct each `image_url` with `Path("images/frame 1.png").resolve().as_uri()` (from `pathlib`). Local file URIs preserve spaces, Unicode, and literal percent characters in filenames.
 
+The triplet view keeps the last request for each combination of valid prompt token IDs and ordered image URLs. For example, retrying the same question on the same image replaces the earlier answer. Asking it about a second image keeps both answers even if their image placeholder IDs match. Use a distinct, stable URL for each image. The server compares URL strings without fetching the images.
+
 Any mrope VLM supported by verl works; pass `--model` to change the default model.
 
 ## Training

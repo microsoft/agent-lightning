@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json  # [multimodal-patch]
 import time
 import traceback
 import uuid
@@ -18,6 +17,7 @@ import numpy as np
 from httpx_retries import Retry, RetryTransport
 from pydantic import BaseModel, Field
 
+from agentlightning._model_requests import prompt_key, request_image_urls, request_token_ids, superseded_indices
 from agentlightning.client import AgentLightningSyncClient
 from agentlightning.schemas import (
     TERMINAL_STATES,
@@ -141,104 +141,26 @@ def _without_routed_experts(event: Event) -> Event:
     return event.model_copy(update={"data": data})
 
 
-# [multimodal-patch] Extract image URLs from OpenAI-style chat messages, in order of
-# appearance (ported from agent-lightning v0.3.0 TripletAdapter.extract_prompt_image_urls).
-def _extract_image_urls_from_messages(messages: Any) -> list[str]:
-    if not isinstance(messages, list):
-        return []
-    image_urls: list[str] = []
-    for message in messages:
-        if not isinstance(message, dict):
-            continue
-        content = message.get("content")
-        if isinstance(content, str):
-            try:
-                content = json.loads(content)  # Some clients serialize content parts as JSON text.
-            except json.JSONDecodeError:
-                continue
-        if isinstance(content, list):
-            for content_part in content:
-                if not isinstance(content_part, dict) or content_part.get("type") != "image_url":
-                    continue
-                image_url = content_part.get("image_url")
-                if isinstance(image_url, dict) and isinstance(image_url.get("url"), str):
-                    image_urls.append(image_url["url"])
-    return image_urls
-
-
-# [multimodal-patch] Recover per-triplet image URLs from raw model_request events.
-# Replicates the server triplet view (dedupe by prompt_token_ids, keep last) and the
-# manager-side filtering below, so the result aligns one-to-one with the kept triplets.
-# Returns None when the rollout is text-only or when alignment cannot be guaranteed
-# (caller then leaves image_urls unset).
 def _aligned_image_urls(raw_events: list[Event], n_triplets: int) -> list[list[str] | None] | None:
-    # Single pass over the raw model_request events: collect the image URLs from the
-    # request messages and the prompt/response token ids from the raw response payload
-    # (mirroring the server-side _trim_model_request extraction in
-    # agentlightning/server/routes/events.py, so raw events align with the trimmed
-    # triplet events).
-    requests: list[tuple[dict[str, Any], list[int], list[int], list[str]]] = []
-    for event in raw_events:
-        if event.event_type != "model_request":
-            continue
-        data = event.data
-        request = data.get("request")
-        messages = request.get("messages") if isinstance(request, dict) else None
-        image_urls = _extract_image_urls_from_messages(messages)
-
-        prompt_token_ids: list[int] = []
-        response_token_ids: list[int] = []
-        resp = data.get("response")
-        if isinstance(resp, dict):
-            prompt_token_ids = resp.get("prompt_token_ids", [])
-            choices = resp.get("choices", [])
-            if choices:
-                if not prompt_token_ids:
-                    prompt_token_ids = choices[0].get("prompt_token_ids", [])
-                response_token_ids = choices[0].get("token_ids", [])
-        elif isinstance(resp, list):
-            # Legacy: raw SSE chunks (pre-assembly format, backward compat).
-            for chunk in resp:
-                if not prompt_token_ids and chunk.get("prompt_token_ids"):
-                    prompt_token_ids = chunk["prompt_token_ids"]
-                choices = chunk.get("choices", [])
-                if choices:
-                    tids = choices[0].get("token_ids")
-                    if tids:
-                        response_token_ids.extend(tids)
-        # Malformed/partial payloads may carry explicit nulls; normalize so the ids can
-        # always be tuple()d (mirrors the server-side isinstance guard).
-        if not isinstance(prompt_token_ids, list):
-            prompt_token_ids = []
-        if not isinstance(response_token_ids, list):
-            response_token_ids = []
-        requests.append((data, prompt_token_ids, response_token_ids, image_urls))
-
-    # If no request carries an image the rollout is text-only: return early so the
-    # text-only path keeps the exact original behavior (no alignment attempt, no warnings).
-    if not any(image_urls for _, _, _, image_urls in requests):
+    """Apply the triplet view's retry rule before filtering failed or empty responses."""
+    requests = [
+        (event.data, *request_token_ids(event.data), request_image_urls(event.data))
+        for event in raw_events
+        if event.event_type == "model_request"
+    ]
+    if not any(images for _, _, _, images in requests):
         return None
 
-    # Mirror the server-side dedupe: keep the last request for each valid prompt key.
-    # Missing or malformed ids cannot establish that two requests are duplicates.
-    last_index_by_prompt: dict[tuple[int, ...], int] = {}
-    kept_indexes: set[int] = set()
-    for index, (_, prompt_token_ids, _, _) in enumerate(requests):
-        if not prompt_token_ids or any(type(token_id) is not int for token_id in prompt_token_ids):
-            kept_indexes.add(index)
-            continue
-        last_index_by_prompt[tuple(prompt_token_ids)] = index
-    kept_indexes.update(last_index_by_prompt.values())
-
+    superseded = superseded_indices(prompt_key(ids, images) for _, ids, _, images in requests)
     aligned: list[list[str] | None] = []
     for index, (data, _, response_token_ids, image_urls) in enumerate(requests):
-        if index not in kept_indexes:
+        if index in superseded:
             continue
         http_status = data.get("http_status")
         # Same skip rules as the triplet loop in _build_completed_rollout.
         if data.get("status") == "error" or (isinstance(http_status, int) and http_status >= 400):
             continue
-        if not response_token_ids:
+        if not isinstance(response_token_ids, list) or not response_token_ids:
             continue
         aligned.append(image_urls or None)
 
