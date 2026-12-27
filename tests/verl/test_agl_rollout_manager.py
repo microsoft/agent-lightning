@@ -4,14 +4,16 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
+from agentlightning._model_requests import image_urls_from_messages
 from agentlightning.schemas import Event, Rollout, RolloutConfig, RolloutLifecycleStatus, RolloutState
 from agentlightning.verl.agl_rollout_manager import (
     AglRolloutManagerBase,
     EnqueuedRollout,
     _aligned_image_urls,
-    _extract_image_urls_from_messages,
 )
 
 
@@ -50,6 +52,26 @@ def _rollout() -> Rollout:
             updated_at=0.0,
         ),
     )
+
+
+@pytest.mark.parametrize("level", ["transition", "trajectory"])
+def test_enqueue_preserves_hook_metadata_and_sends_aggregation_level(level: str) -> None:
+    hooks = Mock()
+    hooks.on_enqueue.side_effect = lambda request: request.model_copy(update={"metadata": {"task": "qa"}})
+    manager = AglRolloutManagerBase(
+        agl_base_url="http://localhost",
+        agl_key="test",
+        model="model",
+        step=0,
+        trace_aggregator_level=level,
+        hooks=hooks,
+    )
+    with manager.client:
+        post = Mock()
+        post.return_value.json.return_value = [_rollout().model_dump()]
+        manager.client.post_with_retry = post
+        manager._create_rollouts({"prompt": ["hi"]}, is_train=True)
+    assert post.call_args.kwargs["json"][0]["metadata"] == {"task": "qa", "trace_aggregator_level": level}
 
 
 def test_build_completed_rollout_skips_error_and_empty_model_requests() -> None:
@@ -171,22 +193,22 @@ def test_extract_image_urls_from_messages() -> None:
             ],
         }
     ]
-    assert _extract_image_urls_from_messages(messages) == ["file:///a.jpg", "https://h/b.jpg"]
+    assert image_urls_from_messages(messages) == ["file:///a.jpg", "https://h/b.jpg"]
 
     # Content serialized as a JSON string (some clients do this).
     import json
 
     json_content = json.dumps([{"type": "image_url", "image_url": {"url": _IMG}}])
-    assert _extract_image_urls_from_messages([{"content": json_content}]) == [_IMG]
+    assert image_urls_from_messages([{"content": json_content}]) == [_IMG]
 
-    assert _extract_image_urls_from_messages([{"content": "plain text"}]) == []
-    assert _extract_image_urls_from_messages("not-a-list") == []
-    assert _extract_image_urls_from_messages([{"content": [{"type": "text", "text": "hi"}]}]) == []
+    assert image_urls_from_messages([{"content": "plain text"}]) == []
+    assert image_urls_from_messages("not-a-list") == []
+    assert image_urls_from_messages([{"content": [{"type": "text", "text": "hi"}]}]) == []
 
 
 def test_build_completed_rollout_aligns_image_urls_with_triplets() -> None:
     raw_events = [
-        # Superseded retry (same prompt_token_ids, keep last) with an empty response.
+        # Only the first two requests share both the prompt tokens and the image.
         _raw_model_request_event([_IMG], [1, 2], []),
         _raw_model_request_event([_IMG], [1, 2], [3, 4]),
         _raw_model_request_event([_IMG2], [1, 2], [30, 40]),
@@ -198,6 +220,7 @@ def test_build_completed_rollout_aligns_image_urls_with_triplets() -> None:
         _event("reward", {"value": 1.0}),
     ]
     triplet_events = [
+        _triplet_model_request_event([1, 2], [3, 4]),
         _triplet_model_request_event([1, 2], [30, 40]),
         _triplet_model_request_event([7, 8], [9]),
         _triplet_model_request_event([10], [11]),
@@ -217,8 +240,8 @@ def test_build_completed_rollout_aligns_image_urls_with_triplets() -> None:
     )
 
     assert completed.triplets is not None
-    assert len(completed.triplets) == 3
-    assert [triplet.image_urls for triplet in completed.triplets] == [[_IMG2], [_IMG, _IMG2], None]
+    assert [triplet.image_urls for triplet in completed.triplets] == [[_IMG], [_IMG2], [_IMG, _IMG2], None]
+    assert [triplet.response["token_ids"] for triplet in completed.triplets] == [[3, 4], [30, 40], [9], [11]]
 
 
 @pytest.mark.parametrize("prompt_token_ids", [None, [], [[1]], ["1"], [True], [1.0], "bad-ids", {"token": 1}])
@@ -247,6 +270,16 @@ def test_build_completed_rollout_aligns_images_without_valid_prompt_token_ids(pr
 
     assert completed.triplets is not None
     assert [triplet.image_urls for triplet in completed.triplets] == [[_IMG], [_IMG2]]
+
+
+def test_retry_keeps_last_occurrence_across_response_formats() -> None:
+    first = _raw_model_request_event([_IMG], [1], [2])
+    other = _raw_model_request_event([_IMG2], [1], [3])
+    retry = _raw_model_request_event([_IMG], [1], [4])
+    first.data["response"] = [{"prompt_token_ids": [1]}, {"choices": [{"token_ids": [2]}]}]
+    retry.data["response"] = {"choices": [{"prompt_token_ids": [1], "token_ids": [4]}]}
+
+    assert _aligned_image_urls([first, other, retry], 2) == [[_IMG2], [_IMG]]
 
 
 def test_aligned_image_urls_count_mismatch_returns_none(capsys: pytest.CaptureFixture[str]) -> None:

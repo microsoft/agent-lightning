@@ -144,6 +144,7 @@ class AgentLightningRayPPOTrainer(RayPPOTrainer):
             model=self.config.actor_rollout_ref.model.path,
             step=self.global_steps,
             train_rollout_n=self.config.actor_rollout_ref.rollout.n,
+            trace_aggregator_level=al.trace_aggregator.get("level", "transition"),
             rollout_timeout_seconds=al.rollout_timeout_seconds,
             hooks=self._ensure_hooks(),
             local_agent_class=al.local.agent_class,

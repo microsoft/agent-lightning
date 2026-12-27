@@ -18,6 +18,10 @@ The dataset is generated with PIL at startup — there is nothing to download:
 
 For images already stored on the trainer host, construct each `image_url` with `Path("images/frame 1.png").resolve().as_uri()` (from `pathlib`). Local file URIs preserve spaces, Unicode, and literal percent characters in filenames.
 
+The triplet view keeps the last request for each combination of valid prompt token IDs and ordered image URLs. For example, retrying the same question on the same image replaces the earlier answer. Asking it about a second image keeps both answers even if their image placeholder IDs match. Use a distinct, stable URL for each image. The server compares URL strings without fetching the images.
+
+The VERL manager sends the aggregation level in rollout metadata. The server only compacts routes for adjacent text context extensions with explicit `trace_aggregator_level: trajectory`. With transition aggregation or an unspecified level, each retained turn needs its own routes, including text-only turns before or after an image.
+
 Any mrope VLM supported by verl works; pass `--model` to change the default model.
 
 ## Training
