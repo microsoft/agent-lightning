@@ -214,6 +214,8 @@ agentlightning:
 
 `algorithm.enable_rollout_level_advantage: true` computes the advantage at the rollout level rather than independently at the training-sample level. This is important because one rollout can produce a variable number of training rows after trace aggregation.
 
+With GRPO and rollout rejection sampling, each rollout contributes its outcome to the prompt group once, even if every token in that rollout is rejected. Only retained tokens receive the rollout's advantage.
+
 ### Per-rollout mean loss
 
 `actor_rollout_ref.actor.policy_loss.loss_mode: per_rollout_mean` normalizes the policy loss at the rollout level. It prevents a rollout from receiving more optimization weight only because it produced more training rows.
