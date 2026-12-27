@@ -43,9 +43,12 @@ def compute_rollout_level_advantage(
         rollout_to_indices.setdefault(rollout_id, []).append(row_index)
 
     reward_sums = token_level_rewards.sum(dim=-1).detach().float()
+    # Rollout correction may reject every token in just one turn. Use a
+    # surviving row to read the scalar, independent of the training row order.
+    active_rows = response_mask.any(dim=-1).tolist()
     representative_indices: list[int] = []
     for rollout_id, row_indices in rollout_to_indices.items():
-        representative_indices.append(row_indices[0])
+        representative_indices.append(next((i for i in row_indices if active_rows[i]), row_indices[0]))
         _validate_same_uid(rollout_id, row_indices, uid_values)
         _validate_same_reward(rollout_id, row_indices, reward_sums)
 
@@ -138,7 +141,10 @@ def _extract_rollout_scalars(
     for row_index, rollout_id in enumerate(rollout_ids):
         masked_values = values[row_index][response_mask[row_index].bool()]
         if masked_values.numel() == 0:
-            raise RuntimeError(f"rollout-level advantage cannot extract {key} for empty rollout_id={rollout_id!r}")
+            # A fully rejected rollout still contributes its outcome to GRPO
+            # group statistics, but has no active tokens to train on.
+            scalars[rollout_id] = values.new_zeros(())
+            continue
         first_value = masked_values[0]
         if not torch.allclose(masked_values, first_value.expand_as(masked_values)):
             raise RuntimeError(

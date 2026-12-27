@@ -114,6 +114,30 @@ def test_rollout_level_advantage_collapses_rollouts_and_broadcasts_triplets() ->
     ]
 
 
+@pytest.mark.parametrize("rejected_rows", [[0], [1], [0, 1], [2]])
+def test_grpo_preserves_rollout_outcomes_after_rejection(rejected_rows: list[int]) -> None:
+    batch = _batch()
+    # VERL's rollout correction can mask every token in a training row.
+    mask = batch.batch["response_mask"]
+    mask[rejected_rows] = 0
+
+    batch, _ = compute_rollout_level_advantage(
+        batch,
+        adv_estimator="grpo",
+        gamma=1.0,
+        lam=1.0,
+        num_repeat=2,
+        norm_adv_by_std_in_grpo=False,
+        config={},
+    )
+
+    # Rewards 1 and 3 each enter the group once, even when an entire
+    # rollout is masked. Only retained tokens receive the centered outcome.
+    expected = torch.tensor([-1.0, -1.0, 1.0])[:, None] * mask
+    torch.testing.assert_close(batch.batch["advantages"], expected)
+    torch.testing.assert_close(batch.batch["returns"], expected)
+
+
 def test_rollout_level_advantage_requires_rollout_ids() -> None:
     batch = _batch()
     del batch.non_tensor_batch["rollout_id_list"]
