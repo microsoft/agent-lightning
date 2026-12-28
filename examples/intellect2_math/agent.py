@@ -5,11 +5,23 @@ import os
 import re
 
 import httpx
-from math_verify import LatexExtractionConfig, parse, verify
 from openai import AsyncOpenAI
 
 
 def extract_final_answer(text):
+    # A stopped generation can still contain an unfinished reasoning block.
+    # Do not treat a boxed intermediate result inside it as a final answer.
+    depth = 0
+    for marker in re.finditer(r"</?think>", text):
+        if marker.group() == "<think>":
+            depth += 1
+        else:
+            # Some providers omit the opening marker. Preserve the existing
+            # behavior of accepting visible text after a standalone closing tag.
+            depth = max(0, depth - 1)
+    if depth:
+        return None
+
     text = text.rsplit("</think>", 1)[-1]
     matches = list(re.finditer(r"\\boxed\s*\{", text))
     if not matches:
@@ -24,6 +36,8 @@ def extract_final_answer(text):
 
 
 def score_answer(completion, expected):
+    from math_verify import LatexExtractionConfig, parse, verify
+
     answer = extract_final_answer(completion)
     if answer is None:
         return 0.0
