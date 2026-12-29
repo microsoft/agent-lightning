@@ -13,9 +13,11 @@ import pytest
 
 from agentlightning.verl.vllm_compat import apply_vllm_compat_patches
 
+PARSER_MODULES = ("vllm.tool_parsers", "vllm.entrypoints.openai.tool_parsers")
 
-@pytest.fixture
-def server_boundary(monkeypatch, tmp_path):
+
+@pytest.fixture(params=PARSER_MODULES)
+def server_boundary(monkeypatch, tmp_path, request):
     events = []
     registry = {"hermes"}
 
@@ -43,16 +45,11 @@ def server_boundary(monkeypatch, tmp_path):
         "verl.workers.rollout.vllm_rollout.vllm_async_server",
         SimpleNamespace(vLLMHttpServer=Server),
     )
-    monkeypatch.setitem(
-        sys.modules,
-        "vllm.entrypoints.openai.tool_parsers",
-        SimpleNamespace(ToolParserManager=ToolParserManager),
-    )
+    for name in PARSER_MODULES:
+        module = SimpleNamespace(ToolParserManager=ToolParserManager) if name == request.param else None
+        monkeypatch.setitem(sys.modules, name, module)
     plugin = tmp_path / "custom_parser.py"
-    plugin.write_text(
-        "from vllm.entrypoints.openai.tool_parsers import ToolParserManager\n"
-        "ToolParserManager.register_module('custom')\n"
-    )
+    plugin.write_text(f"from {request.param} import ToolParserManager\nToolParserManager.register_module('custom')\n")
     return SimpleNamespace(server=Server(), plugin=str(plugin), events=events, manager=ToolParserManager)
 
 

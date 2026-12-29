@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+from importlib import import_module
 
 __all__ = ["apply_vllm_compat_patches"]
 
@@ -32,9 +33,14 @@ def _patch_tool_parser_plugin() -> None:
     async def run_server(self, args, *positional, **kwargs):
         plugin = getattr(args, "tool_parser_plugin", None)
         if plugin:
-            from vllm.entrypoints.openai.tool_parsers import ToolParserManager  # pyright: ignore[reportMissingImports]
-
-            ToolParserManager.import_tool_parser(plugin)
+            try:
+                parsers = import_module("vllm.tool_parsers")
+            except ModuleNotFoundError as exc:
+                if exc.name != "vllm.tool_parsers":
+                    raise
+                # vLLM 0.12 exposes the registry under the OpenAI entrypoint.
+                parsers = import_module("vllm.entrypoints.openai.tool_parsers")
+            parsers.ToolParserManager.import_tool_parser(plugin)
         return await current(self, args, *positional, **kwargs)
 
     run_server._agl_vllm_compat = True  # pyright: ignore[reportFunctionMemberAccess]
