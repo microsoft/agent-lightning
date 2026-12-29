@@ -14,12 +14,13 @@ router = APIRouter(tags=["models"])
 
 @router.post("/models", status_code=201, response_model=list[Model])
 async def register_models(body: list[Model]) -> list[Model]:
-    """Register model server(s). Upsert by (model, endpoint)."""
+    """Register model servers. Upsert by (model, endpoint), ignoring trailing slashes."""
     results: list[Model] = []
     for req in body:
         if req.model not in _models:
             _models[req.model] = {}
-        _models[req.model][req.endpoint] = req
+        # Match the base URL used by forward_request so each upstream gets one routing slot.
+        _models[req.model][req.endpoint.rstrip("/")] = req
         results.append(req)
     return results
 
