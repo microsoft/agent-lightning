@@ -12,17 +12,19 @@ def extract_final_answer(text):
     # A stopped generation can still contain an unfinished reasoning block.
     # Do not treat a boxed intermediate result inside it as a final answer.
     depth = 0
-    for marker in re.finditer(r"</?think>", text):
-        if marker.group() == "<think>":
-            depth += 1
-        else:
+    visible_start = 0
+    for marker in re.finditer(r"<(/?)think\s*>", text, re.IGNORECASE | re.ASCII):
+        if marker.group(1):
             # Some providers omit the opening marker. Preserve the existing
             # behavior of accepting visible text after a standalone closing tag.
             depth = max(0, depth - 1)
+            visible_start = marker.end()
+        else:
+            depth += 1
     if depth:
         return None
 
-    text = text.rsplit("</think>", 1)[-1]
+    text = text[visible_start:]
     matches = list(re.finditer(r"\\boxed\s*\{", text))
     if not matches:
         return None

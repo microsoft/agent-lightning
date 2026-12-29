@@ -13,6 +13,12 @@ from examples.intellect2_math.agent import extract_final_answer, score_answer
     ("completion", "expected"),
     [
         (r"<think>Draft: \boxed{4}", None),
+        (r"<Think>Draft: \boxed{4}", None),
+        (r"<think >Draft: \boxed{4}", None),
+        (r"<THINK>Draft: \boxed{4}</THINK>", None),
+        (r"<think>Draft</THINK >Final: \boxed{4}", "4"),
+        (r"Draft: \boxed{4}</Think >", None),
+        (r"<thinker>Final: \boxed{4}", "4"),
         (r"<think>Draft: \boxed{4}</think>", None),
         (r"<think><think>Draft: \boxed{4}</think>\boxed{4}", None),
         (r"<think>Draft</think>\boxed{5}<think>Next draft: \boxed{4}", None),
@@ -31,6 +37,8 @@ def test_extract_final_answer(completion: str, expected: str | None) -> None:
     ("completion", "expected_reward"),
     [
         (r"<think>Draft: \boxed{4}", 0.0),
+        (r"<THINK>Draft: \boxed{4}</THINK>", 0.0),
+        (r"<think>Draft</think >Final: \boxed{4}", 1.0),
         (r"<think><think>Draft: \boxed{4}</think>\boxed{4}", 0.0),
         (r"<think>Draft: \boxed{4}</think>", 0.0),
         (r"<think>Draft: \boxed{4}</think>Final: \boxed{5}", 0.0),
