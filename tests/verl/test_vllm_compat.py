@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import runpy
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -80,6 +81,47 @@ def test_plugin_import_failure_prevents_server_start(server_boundary):
     with pytest.raises(FileNotFoundError):
         asyncio.run(server_boundary.server.run_server(args))
     assert server_boundary.events == ["import"]
+
+
+def test_registry_dependency_import_failure_does_not_fallback(monkeypatch, tmp_path):
+    events = []
+
+    class LegacyToolParserManager:
+        @classmethod
+        def import_tool_parser(cls, path):
+            events.append("legacy_import")
+
+    class Server:
+        async def run_server(self, args, *positional, **kwargs):
+            events.append("delegate")
+            return args, positional, kwargs
+
+    pkg = tmp_path / "vllm"
+    pkg.mkdir()
+    (pkg / "tool_parsers.py").write_text("import _missing_vllm_tool_parser_dep\n")
+    vllm_pkg = ModuleType("vllm")
+    vllm_pkg.__path__ = [str(pkg)]
+
+    monkeypatch.setitem(sys.modules, "vllm", vllm_pkg)
+    monkeypatch.delitem(sys.modules, "vllm.tool_parsers", raising=False)
+    monkeypatch.setitem(
+        sys.modules,
+        "verl.workers.rollout.vllm_rollout.vllm_async_server",
+        SimpleNamespace(vLLMHttpServer=Server),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "vllm.entrypoints.openai.tool_parsers",
+        SimpleNamespace(ToolParserManager=LegacyToolParserManager),
+    )
+    importlib.invalidate_caches()
+
+    apply_vllm_compat_patches()
+    args = SimpleNamespace(tool_parser_plugin=str(tmp_path / "custom_parser.py"), tool_call_parser="custom")
+    with pytest.raises(ModuleNotFoundError) as exc_info:
+        asyncio.run(Server().run_server(args))
+    assert exc_info.value.name == "_missing_vllm_tool_parser_dep"
+    assert events == []
 
 
 def test_delegate_error_is_preserved(server_boundary):
