@@ -26,6 +26,7 @@ from agentlightning.schemas import DEFAULT_ATTEMPT_ID, Rollout, RolloutPatch, Ro
 log = structlog.get_logger()
 
 _SHUTDOWN_WAIT_TIMEOUT = 5.0
+_MIN_ROLLOUT_PAGE_SIZE = 50
 
 
 def _is_native_windows() -> bool:
@@ -104,6 +105,11 @@ class LocalReconciler:
         self._config = config
         self._runner_config = config.local_runner
         self._pool_size = int(self._runner_config.maximum_size)
+        # One page must hold every in-flight rollout plus enough queued ones to
+        # refill the pool. A page as small as the pool stops showing queued work
+        # once the running rollouts fill it, which caps concurrency below
+        # `local_runner.maximum_size`.
+        self._page_size = max(2 * self._pool_size, _MIN_ROLLOUT_PAGE_SIZE)
         self._tick_interval = float(self._runner_config.poll_interval)
         self._rid_to_proc: dict[str, Proc] = {}
         self._stop = asyncio.Event()
@@ -138,7 +144,7 @@ class LocalReconciler:
         params = httpx.QueryParams()
         params = params.add("state_in", RolloutState.QUEUING.value)
         params = params.add("state_in", RolloutState.RUNNING.value)
-        params = params.add("limit", 50)
+        params = params.add("limit", self._page_size)
         response = await self._api.get("/api/rollouts", params=params)
         response.raise_for_status()
         rollouts = [Rollout.model_validate(item) for item in response.json()]

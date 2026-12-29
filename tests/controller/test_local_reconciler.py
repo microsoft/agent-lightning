@@ -283,3 +283,54 @@ async def test_timeout_during_run_retries_original_reason_during_shutdown_withou
         {"state": "failed", "error_message": "local subprocess timed out"},
         {"state": "failed", "error_message": "local subprocess timed out"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_pool_larger_than_the_rollout_page_still_reaches_maximum_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool_size = 120
+    store = {
+        f"rollout-{index}": Rollout(
+            rollout_id=f"rollout-{index}",
+            input={"question": "1 + 1"},
+            config=RolloutConfig(),
+            status=RolloutLifecycleStatus(state=RolloutState.QUEUING, created_at=1.0, updated_at=1.0),
+        )
+        for index in range(2 * pool_size)
+    }
+    api = AsyncMock(spec=AgentLightningAsyncClient)
+
+    async def get(url: str, *, params: httpx.QueryParams) -> httpx.Response:
+        del url
+        # Mirrors GET /api/rollouts: filter by state in creation order, then truncate.
+        states = set(params.get_list("state_in"))
+        page = [rollout for rollout in store.values() if rollout.status.state in states]
+        return _response([rollout.model_dump(mode="json") for rollout in page[: int(params["limit"])]])
+
+    api.get.side_effect = get
+    api.patch.return_value = _response({})
+    config = OmegaConf.create(
+        {
+            "runner_type": "local",
+            "local_runner": {"maximum_size": pool_size, "poll_interval": 0.01},
+        }
+    )
+    reconciler = LocalReconciler(api, config)
+    spawned: list[str] = []
+
+    async def spawn_for(rollout: Rollout) -> bool:
+        spawned.append(rollout.rollout_id)
+        item, _ = _proc(returncode=None)
+        reconciler._rid_to_proc[rollout.rollout_id] = item
+        store[rollout.rollout_id] = rollout.model_copy(
+            update={"status": rollout.status.model_copy(update={"state": RolloutState.RUNNING})}
+        )
+        return True
+
+    monkeypatch.setattr(reconciler, "_spawn_for", spawn_for)
+
+    for _ in range(3):
+        await reconciler._reconcile_once()
+
+    assert len(spawned) == pool_size
