@@ -370,7 +370,12 @@ def test_model_endpoints(client: TestClient, auth_headers: dict[str, str]):
     assert deleted.json() == {"status": "ok"}
 
 
-def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, str], monkeypatch):
+@pytest.mark.parametrize("routes", [[None], ["a"], [None, None], ["a", "b"], [None, "b"], [None, None, "c"]])
+def test_proxy_completion_endpoint(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch, routes: list[str | None]
+):
+    choices = [{"message": {"content": "ok"}, "token_ids": [2 + i]} for i in range(len(routes))]
+
     async def fake_upstream(*, client: httpx.AsyncClient, url: str, body: dict) -> httpx.Response:
         assert url == "http://model.test/v1/chat/completions"
         assert body["model"] == MODEL_NAME
@@ -379,7 +384,10 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
         return httpx.Response(
             200,
             json={
-                "choices": [{"message": {"content": "ok"}, "token_ids": [2]}],
+                "choices": [
+                    {**choice, "routed_experts": route} if route is not None else choice
+                    for choice, route in zip(choices, routes, strict=True)
+                ],
                 "prompt_token_ids": [1],
             },
             headers={"content-type": "application/json"},
@@ -395,11 +403,11 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
 
     proxied = client.post(
         f"/proxy/rollout/{rollout['rollout_id']}/attempt/0/mode/train/openai/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "hi"}]},
+        json={"messages": [{"role": "user", "content": "hi"}], "n": len(routes), "return_routed_experts": True},
         headers=auth_headers,
     )
     assert proxied.status_code == 200
-    assert proxied.json()["choices"][0]["message"]["content"] == "ok"
+    assert proxied.json()["choices"] == choices
 
     events = client.get(
         f"/api/rollouts/{rollout['rollout_id']}/events",
@@ -408,6 +416,7 @@ def test_proxy_completion_endpoint(client: TestClient, auth_headers: dict[str, s
     ).json()
     assert events[0]["data"]["prompt_token_ids"] == [1]
     assert events[0]["data"]["response_token_ids"] == [2]
+    assert events[0]["data"].get("routed_experts") == routes[0]
 
 
 @pytest.mark.parametrize("payload", ['"bad"', "[]", "42", "null"])

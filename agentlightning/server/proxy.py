@@ -177,10 +177,15 @@ def _pop_routed_experts(response_body: dict[str, Any]) -> Any:
     choices = response_body.get("choices")
     if not isinstance(choices, list):
         return None
-    for choice in choices:
-        if isinstance(choice, dict) and (routed_experts := choice.pop("routed_experts", None)) is not None:
-            return routed_experts
-    return None
+    # Strip every route from the client response, but train on the same choice as tokens and logprobs.
+    first_route = None
+    for index, choice in enumerate(choices):
+        if not isinstance(choice, dict):
+            continue
+        route = choice.pop("routed_experts", None)
+        if index == 0:
+            first_route = route
+    return first_route
 
 
 async def _send_upstream_with_retries(

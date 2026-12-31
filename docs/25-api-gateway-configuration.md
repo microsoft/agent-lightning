@@ -43,6 +43,7 @@ Use the same non-empty key in the trainer and Controller.
 |---|---:|---|
 | `default_proxy.model_name` | `Qwen/Qwen2.5-7B-Instruct` | Registered model name selected for forwarded requests. |
 | `default_proxy.include_log_probs` | `true` | Ask the train backend for chosen-token log probabilities and token IDs. |
+| `default_proxy.include_routed_experts` | `false` | Request expert routing data from the training backend for router replay. |
 | `default_proxy.train.temperature` | `1` | Temperature forced for training rollouts. |
 | `default_proxy.val.temperature` | `0.7` | Temperature forced for validation rollouts. |
 
@@ -58,6 +59,8 @@ A mismatch produces a “model not found” error even if the vLLM endpoint itse
 The train and validation temperatures configured here are the values actually used for model requests. Note that `verl` has similar temperature settings, but those values are not used for proxied requests because the proxy replaces them automatically.
 
 We recommend keeping `default_proxy.include_log_probs: true`. This records rollout log probabilities and allows `verl` to report rollout-correction metrics. Some rollout-correction features also require these log probabilities.
+
+When a response contains several choices, the training event uses the first choice for token IDs, log probabilities and expert routes. If that choice has no routes, the event leaves them unset. The gateway removes `routed_experts` from every choice before returning the response to the client.
 
 ## Client disconnects
 
