@@ -125,7 +125,7 @@ async def enqueue_rollouts(body: list[RolloutCreate]) -> list[Rollout]:
 @router.get("/rollouts", response_model=list[Rollout])
 async def list_rollouts(
     state_in: Annotated[list[RolloutState], Query()],
-    limit: int = 500,
+    limit: Annotated[int, Query(ge=0)] = 500,
 ) -> list[Rollout]:
     """List rollouts by lifecycle states."""
     states = set(state_in)
