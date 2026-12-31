@@ -530,3 +530,16 @@ def test_terminal_rollouts_cursor_pagination(client: TestClient, auth_headers: d
     page3 = client.get("/api/rollouts/terminal", params={"after": 3}, headers=auth_headers)
     assert page3.json() == {"items": [], "next_after": 3, "total_terminal": 3}
     assert pending not in {it["rollout_id"] for it in body1["items"] + body2["items"]}
+
+
+def test_rollout_list_limit_bounds(client: TestClient, auth_headers: dict[str, str]):
+    _rollout(client, auth_headers)
+    _rollout(client, auth_headers)
+    for limit, expected in [(0, 0), (1, 1), (2, 2)]:
+        response = client.get("/api/rollouts", params={"state_in": "queuing", "limit": limit}, headers=auth_headers)
+        assert response.status_code == 200
+        assert len(response.json()) == expected
+
+    response = client.get("/api/rollouts", params={"state_in": "queuing", "limit": -1}, headers=auth_headers)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "limit"]
