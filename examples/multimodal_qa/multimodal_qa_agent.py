@@ -15,9 +15,19 @@ import httpx
 
 
 def extract_first_integer(text: str) -> str | None:
-    """Extract the first integer from the model output, if any."""
-    match = re.search(r"\d+", str(text))
-    return match.group(0) if match else None
+    """Return the first numeric answer only if it is a non-negative integer count."""
+    text = str(text)
+    match = re.search(r"\d+", text)
+    if not match:
+        return None
+
+    # Reject negative signs and partial matches within a larger number. Skipping
+    # ahead could give credit for a later number in the same reply.
+    if text[: match.start()].endswith(("-", "\N{MINUS SIGN}", ".")):
+        return None
+    if re.match(r"[.,]\d|[eE][+-]?\d|\s*(?:%|/\s*\d)", text[match.end() :]):
+        return None
+    return match.group().lstrip("0") or "0"
 
 
 def post_reward(*, event_url: str, agl_key: str, reward: float) -> None:
