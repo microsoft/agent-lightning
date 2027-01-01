@@ -14,7 +14,7 @@ The dataset is generated with PIL at startup — there is nothing to download:
 
 - Each sample is a 256x256 image with 1–5 non-overlapping red circles drawn at random positions.
 - The agent sends the image (as a base64 `image_url` content part) plus the question "How many red circles are in the image?" to the proxied VLM.
-- A rule-based reward scores the answer: 1.0 if the first integer in the reply equals the true circle count, 0.0 otherwise.
+- The agent awards 1.0 if the first number in the reply is written as a non-negative integer matching the true count. Leading zeros are allowed. For example, with three circles, `03` earns 1.0, while `-3`, `3.5` and `3/4` earn 0.0.
 
 For images already stored on the trainer host, construct each `image_url` with `Path("images/frame 1.png").resolve().as_uri()` (from `pathlib`). Local file URIs preserve spaces, Unicode, and literal percent characters in filenames.
 
