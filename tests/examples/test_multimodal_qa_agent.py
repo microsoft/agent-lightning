@@ -22,7 +22,25 @@ def test_extract_first_circle_count(reply: str, expected: str | None) -> None:
 
 
 @pytest.mark.parametrize(
-    "number", ["-3", "\N{MINUS SIGN}3", "3.5", ".3", "3/4", "3,000", "3e2", "3%", "3 / 4", "3.5 or 3"]
+    "number",
+    [
+        "-3",
+        "\N{MINUS SIGN}3",
+        "3.5",
+        ".3",
+        "3/4",
+        "3,000",
+        "3e2",
+        "3%",
+        "3 / 4",
+        "3.5 or 3",
+        "3/-4",
+        "3/.4",
+        "3\N{FRACTION SLASH}4",
+        "3 1/2",
+        "3e\N{MINUS SIGN}2",
+        "3 1/2 or 3",
+    ],
 )
 def test_invalid_count_cannot_earn_reward_from_a_digit_or_later_guess(number: str) -> None:
     assert extract_first_integer(number) is None

@@ -16,16 +16,20 @@ import httpx
 
 def extract_first_integer(text: str) -> str | None:
     """Return the first numeric answer only if it is a non-negative integer count."""
-    text = str(text)
+    text = str(text).replace("\N{MINUS SIGN}", "-").replace("\N{FRACTION SLASH}", "/")
     match = re.search(r"\d+", text)
     if not match:
         return None
 
     # Reject negative signs and partial matches within a larger number. Skipping
     # ahead could give credit for a later number in the same reply.
-    if text[: match.start()].endswith(("-", "\N{MINUS SIGN}", ".")):
+    if text[: match.start()].endswith(("-", ".")):
         return None
-    if re.match(r"[.,]\d|[eE][+-]?\d|\s*(?:%|/\s*\d)", text[match.end() :]):
+    suffix = text[match.end() :]
+    if re.match(r"[.,]\d|[eE][+-]?\d|\s*%", suffix):
+        return None
+    # A fraction can start at the first digit or follow a whole number (3 1/2).
+    if re.match(r"(?:\s+\d+)?\s*/\s*[+-]?\.?\d", suffix):
         return None
     return match.group().lstrip("0") or "0"
 
