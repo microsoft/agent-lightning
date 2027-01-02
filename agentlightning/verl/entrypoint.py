@@ -60,13 +60,6 @@ def run_ppo(
         runtime_env_config = ray_init_kwargs.pop("runtime_env", {})
         runtime_env_kwargs = dict(runtime_env_config) if isinstance(runtime_env_config, dict) else {}
         runtime_env = {**default_runtime_env, **runtime_env_kwargs}
-        if fipo_config is not None:
-            # Keep custom settings outside VERL's structured actor configuration.
-            runtime_env["env_vars"] = {
-                **(default_runtime_env.get("env_vars") or {}),
-                **(runtime_env_kwargs.get("env_vars") or {}),
-                FIPO_CONFIG_ENV_VAR: fipo_config.to_json(),
-            }
         # Register the custom policy loss in each Ray actor process.
         runtime_env.setdefault(
             "worker_process_setup_hook",
@@ -84,7 +77,12 @@ def run_ppo(
     train_ds = LoadedDataset(train_dataset)
     val_ds = LoadedDataset(val_dataset)
 
-    runner = cast(Any, _AglTaskRunner).remote()
+    runner_cls = cast(Any, _AglTaskRunner)
+    if fipo_config is not None:
+        # Scope custom settings to this run's task runner so child workers inherit them
+        # even when Ray is already initialized, without leaking into later runs.
+        runner_cls = runner_cls.options(runtime_env={"env_vars": {FIPO_CONFIG_ENV_VAR: fipo_config.to_json()}})
+    runner = runner_cls.remote()
     ray.get(runner.run.remote(config, train_ds, val_ds))
 
 

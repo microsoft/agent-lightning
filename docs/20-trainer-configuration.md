@@ -259,7 +259,7 @@ When the advantage is negative and the importance sampling (IS) ratio exceeds `s
 
 The VERL loss callback receives no rollout IDs, so only normalization spans rows. For chronological rows in a standalone PyTorch batch, pass `rollout_ids` to `compute_fipo_loss_terms` to carry Future-KL across turns. By default, consecutive turns are one token step apart, ignoring edge padding and empty turns.
 
-Keep all FIPO options under `agentlightning.fipo`. When Agent Lightning initializes Ray, it passes the validated settings to workers through `AGL_FIPO_CONFIG` as JSON.
+Keep all FIPO options under `agentlightning.fipo`. For each run, Agent Lightning passes the validated settings through the task runner's `runtime_env` as `AGL_FIPO_CONFIG` JSON so child workers inherit them even when Ray is already initialized.
 
 | Option | Default | Effect |
 | --- | --- | --- |

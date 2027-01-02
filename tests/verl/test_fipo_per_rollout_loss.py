@@ -717,28 +717,83 @@ def test_run_ppo_environment_and_validation(monkeypatch: pytest.MonkeyPatch) -> 
     actor_class: Any = entrypoint._AglTaskRunner
     with pytest.raises(ValueError, match="gamma"):
         actor_class.__ray_metadata__.modified_class.run(Mock(), config, [{}], [{}])
-    monkeypatch.setattr(entrypoint, "_AglTaskRunner", Mock())
+
+    runner_cls = Mock()
+    monkeypatch.setattr(entrypoint, "_AglTaskRunner", runner_cls)
     config.agentlightning.fipo.gamma = 0.75
     entrypoint.run_ppo(config, [{}], [{}])
     runtime_env = ray.init.call_args.kwargs["runtime_env"]
     assert runtime_env["worker_process_setup_hook"] == "agentlightning.verl.per_rollout_loss.register_in_worker"
-    env = runtime_env["env_vars"]
-    assert FIPOConfig.from_json(env[FIPO_CONFIG_ENV_VAR]) == FIPOConfig(gamma=0.75)
-    assert env["DEFAULT"] == env["USER_VAR"] == "yes" and env["SHARED"] == "user"
+    assert FIPO_CONFIG_ENV_VAR not in runtime_env.get("env_vars", {})
     assert FIPO_CONFIG_ENV_VAR not in defaults["env_vars"]
+    runner_cls.options.assert_called_once_with(
+        runtime_env={"env_vars": {FIPO_CONFIG_ENV_VAR: FIPOConfig(gamma=0.75).to_json()}}
+    )
+    runner_cls.options.return_value.remote.assert_called_once_with()
+    runner_cls.remote.assert_not_called()
 
-    runtime = config.ray_kwargs.ray_init.runtime_env
-    user_vars = runtime.env_vars
-    runtime.env_vars = None
-    fipo_env = {FIPO_CONFIG_ENV_VAR: env[FIPO_CONFIG_ENV_VAR]}
-    entrypoint.run_ppo(config, [{}], [{}])
-    assert ray.init.call_args.kwargs["runtime_env"]["env_vars"] == {**defaults["env_vars"], **fipo_env}
-    monkeypatch.setattr(main_ppo, "get_ppo_ray_runtime_env", lambda: {"env_vars": None})
-    entrypoint.run_ppo(config, [{}], [{}])
-    assert ray.init.call_args.kwargs["runtime_env"]["env_vars"] == fipo_env
-
-    runtime.env_vars = user_vars
+    runner_cls.reset_mock()
     config.actor_rollout_ref.actor.policy_loss.loss_mode = "per_rollout_mean"
     config.agentlightning.fipo.gamma = 2
     entrypoint.run_ppo(config, [{}], [{}])
     assert ray.init.call_args.kwargs["runtime_env"]["env_vars"] == {"USER_VAR": "yes", "SHARED": "user"}
+    runner_cls.options.assert_not_called()
+    runner_cls.remote.assert_called_once_with()
+
+
+@requires_verl
+def test_run_ppo_already_initialized_ray_and_sequential_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from omegaconf import OmegaConf
+    from verl.trainer import main_ppo
+
+    from agentlightning.verl import entrypoint
+
+    initialized = False
+
+    def init_ray(**kwargs: Any) -> None:
+        nonlocal initialized
+        initialized = True
+
+    ray = Mock()
+    ray.is_initialized.side_effect = lambda: initialized
+    ray.init.side_effect = init_ray
+    monkeypatch.setattr(entrypoint, "ray", ray)
+    monkeypatch.setattr(main_ppo, "get_ppo_ray_runtime_env", lambda: {"env_vars": {"DEFAULT": "yes"}})
+
+    runner_cls = Mock()
+    monkeypatch.setattr(entrypoint, "_AglTaskRunner", runner_cls)
+
+    def _make_config(loss_mode: str, **fipo_overrides: Any) -> Any:
+        return OmegaConf.create(
+            {
+                "data": {"val_batch_size": None},
+                "actor_rollout_ref": {"actor": {"policy_loss": {"loss_mode": loss_mode}}},
+                "agentlightning": {"fipo": fipo_overrides},
+                "ray_kwargs": {"ray_init": {}},
+            }
+        )
+
+    # Run 1 (cold Ray init): FIPO settings are scoped to Run 1's task runner, not ray.init.
+    entrypoint.run_ppo(_make_config(FIPO_PER_ROLLOUT_MEAN_LOSS_MODE, future_kl_coef=0.5), [{}], [{}])
+    assert ray.init.call_count == 1
+    assert FIPO_CONFIG_ENV_VAR not in ray.init.call_args.kwargs["runtime_env"].get("env_vars", {})
+    assert runner_cls.options.call_args.kwargs == {
+        "runtime_env": {"env_vars": {FIPO_CONFIG_ENV_VAR: FIPOConfig(future_kl_coef=0.5).to_json()}}
+    }
+    runner_cls.options.return_value.remote.assert_called_once_with()
+
+    # Run 2 (Ray already initialized): receives Run 2's settings, never Run 1's stale 0.5.
+    runner_cls.reset_mock()
+    entrypoint.run_ppo(_make_config(FIPO_PER_ROLLOUT_MEAN_LOSS_MODE, future_kl_coef=1.5), [{}], [{}])
+    assert ray.init.call_count == 1
+    runner_cls.options.assert_called_once_with(
+        runtime_env={"env_vars": {FIPO_CONFIG_ENV_VAR: FIPOConfig(future_kl_coef=1.5).to_json()}}
+    )
+    runner_cls.options.return_value.remote.assert_called_once_with()
+
+    # Run 3 (non-FIPO after FIPO with Ray already initialized): no FIPO runtime_env override.
+    runner_cls.reset_mock()
+    entrypoint.run_ppo(_make_config("per_rollout_mean", future_kl_coef=-1.0), [{}], [{}])
+    assert ray.init.call_count == 1
+    runner_cls.options.assert_not_called()
+    runner_cls.remote.assert_called_once_with()
