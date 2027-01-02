@@ -22,6 +22,7 @@ import ray
 from omegaconf import OmegaConf
 
 from .dataset import LoadedDataset
+from .fipo import FIPO_CONFIG_ENV_VAR, FIPO_PER_ROLLOUT_MEAN_LOSS_MODE, FIPOConfig
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,8 @@ def run_ppo(
     assert train_dataset is not None and len(train_dataset) > 0, "train_dataset must be non-empty"
     assert val_dataset is not None and len(val_dataset) > 0, "val_dataset must be non-empty"
 
+    loss_mode = config.actor_rollout_ref.actor.policy_loss.get("loss_mode", "vanilla")
+    fipo_config = FIPOConfig.from_hydra_config(config) if loss_mode == FIPO_PER_ROLLOUT_MEAN_LOSS_MODE else None
     if not ray.is_initialized():
         default_runtime_env = cast(dict[str, Any], get_ppo_ray_runtime_env())
         ray_init_config = OmegaConf.to_container(config.ray_kwargs.get("ray_init", OmegaConf.create({})), resolve=True)
@@ -61,7 +64,7 @@ def run_ppo(
         runtime_env.setdefault(
             "worker_process_setup_hook",
             "agentlightning.verl.sc.patches.register_in_worker"
-            if config.actor_rollout_ref.actor.policy_loss.loss_mode == "score_centering"
+            if loss_mode == "score_centering"
             else "agentlightning.verl.per_rollout_loss.register_in_worker",
         )
         _temp_dir = os.environ.get("RAY_TMPDIR")
@@ -74,7 +77,12 @@ def run_ppo(
     train_ds = LoadedDataset(train_dataset)
     val_ds = LoadedDataset(val_dataset)
 
-    runner = cast(Any, _AglTaskRunner).remote()
+    runner_cls = cast(Any, _AglTaskRunner)
+    if fipo_config is not None:
+        # Scope custom settings to this run's task runner so child workers inherit them
+        # even when Ray is already initialized, without leaking into later runs.
+        runner_cls = runner_cls.options(runtime_env={"env_vars": {FIPO_CONFIG_ENV_VAR: fipo_config.to_json()}})
+    runner = runner_cls.remote()
     ray.get(runner.run.remote(config, train_ds, val_ds))
 
 
@@ -106,11 +114,14 @@ class _AglTaskRunner:
         print(f"AglTaskRunner hostname: {socket.gethostname()}, PID: {os.getpid()}")
         pprint(OmegaConf.to_container(config, resolve=True))
         OmegaConf.resolve(config)
+        loss_mode = config.actor_rollout_ref.actor.policy_loss.get("loss_mode", "vanilla")
+        if loss_mode == FIPO_PER_ROLLOUT_MEAN_LOSS_MODE:
+            FIPOConfig.from_hydra_config(config)
 
         # Worker setup — delegated to verl's TaskRunner
         d = self._delegate
         actor_rollout_cls, ray_worker_group_cls = d.add_actor_rollout_worker(config)
-        if config.actor_rollout_ref.actor.policy_loss.loss_mode == "score_centering":
+        if loss_mode == "score_centering":
             from agentlightning.verl.sc.score_centering import configure_actor_worker
 
             actor_rollout_cls = configure_actor_worker(config, d.role_worker_mapping)

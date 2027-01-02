@@ -21,6 +21,21 @@ agentlightning:
     job_template_path: null
   reward_fillna_value: 0.0
   max_ppo_update_times: null
+  fipo:
+    decay_rate: 32.0
+    gamma: null
+    future_kl_coef: 1.0
+    clip_range: 0.2
+    clip_high_only: true
+    clip_low: null
+    clip_high: null
+    safety_threshold: 2.0
+    safety_min_weight: 0.8
+    dual_clip_participation_mask: true
+    use_dual_clip: true
+    max_future_kl: 20.0
+    chunk_size: 128
+    kl_estimator: k1
   trace_aggregator:
     level: trajectory # transition | trajectory
     # Opt in to extra tokenizer decoding for mismatch diagnostics when debugging.
