@@ -62,7 +62,8 @@ def compute_policy_loss_per_rollout_mean(
     assert clip_ratio_c > 1.0, f"clip_ratio_c must be greater than 1.0, got {clip_ratio_c}"
 
     negative_approx_kl = torch.clamp(log_prob - old_log_prob, min=-20.0, max=20.0)
-    ratio = torch.exp(negative_approx_kl)
+    # exp(20) exceeds fp16. Even a clipped token would backpropagate 0 * inf.
+    ratio = torch.exp(negative_approx_kl.to(torch.promote_types(negative_approx_kl.dtype, torch.float32)))
     ppo_kl = verl_F.masked_mean(-negative_approx_kl, response_mask)
 
     pg_losses1 = -advantages * ratio
