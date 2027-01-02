@@ -74,6 +74,25 @@ def test_policy_loss_matches_masked_sum() -> None:
     assert metrics["actor/ppo_kl"] == pytest.approx(0.0)
 
 
+def test_half_precision_ppo_clips_large_ratios_without_nan_gradients() -> None:
+    # exp(13) overflows fp16 before PPO clipping, even with float32 advantages.
+    old = torch.tensor([[-14.0, -14.0, -14.0, -2.0]], dtype=torch.float16)
+    current = torch.tensor([[-1.0, -1.0, -1.0, -2.0]], dtype=torch.float16, requires_grad=True)
+    advantages = torch.tensor([[1.0, -1.0, 0.0, 1.0]])
+    loss, _ = compute_policy_loss_per_rollout_mean(
+        old_log_prob=old,  # pyright: ignore[reportCallIssue]
+        log_prob=current,
+        advantages=advantages,
+        response_mask=torch.ones_like(old, dtype=torch.bool),
+        config=_Config(),
+    )
+
+    # Positive and negative advantages hit their respective clipping bounds.
+    assert loss.item() == pytest.approx(-1.2 + 3.0 - 1.0)
+    (gradient,) = torch.autograd.grad(loss, current)
+    torch.testing.assert_close(gradient, torch.tensor([[0.0, 0.0, 0.0, -1.0]], dtype=current.dtype))
+
+
 def test_normalize_advantages_validates_inputs() -> None:
     mask = torch.ones(2, 3, dtype=torch.long)
     advantages = torch.ones(2, 3)
