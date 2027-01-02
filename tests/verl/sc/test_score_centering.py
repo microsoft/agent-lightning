@@ -89,6 +89,21 @@ def test_zero_tail_floor_matches_paper_surrogate():
     torch.testing.assert_close(scores["sc_correction"], expected)
 
 
+@pytest.mark.parametrize(("dtype", "count"), [(torch.float16, 8192), (torch.bfloat16, 257)])
+def test_low_precision_token_mean_preserves_mass_and_mask(dtype, count):
+    # Four identical ranks, each with one masked observation after the generated tokens.
+    values = torch.full((1, count + 1), 4.0, dtype=dtype)
+    values[0, -1] = torch.nan
+    active = values.isfinite()
+    values.requires_grad_()
+
+    loss = global_token_mean(values, active, global_token_count=count * 4, dp_size=4)
+
+    assert loss.item() == pytest.approx(4.0)
+    (gradient,) = torch.autograd.grad(loss, values)
+    torch.testing.assert_close(gradient, torch.full_like(values, 1 / count).masked_fill(~active, 0))
+
+
 @pytest.mark.parametrize("microbatch", [1, 2])
 def test_four_rank_token_mean_matches_single_batch(microbatch):
     # Unequal generated-token counts on four ranks must not become rank means.
