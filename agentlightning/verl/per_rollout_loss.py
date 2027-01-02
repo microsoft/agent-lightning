@@ -10,8 +10,13 @@ import torch
 import verl.utils.torch_functional as verl_F
 from verl.trainer.ppo.core_algos import register_policy_loss
 
+from .fipo import FIPO_PER_ROLLOUT_MEAN_LOSS_MODE, FIPOConfig, compute_fipo_loss_terms
+
 PER_ROLLOUT_MEAN_LOSS_MODE = "per_rollout_mean"
 CISPO_PER_ROLLOUT_MEAN_LOSS_MODE = "cispo_per_rollout_mean"
+ROLLOUT_NORMALIZED_LOSS_MODES = frozenset(
+    {PER_ROLLOUT_MEAN_LOSS_MODE, CISPO_PER_ROLLOUT_MEAN_LOSS_MODE, FIPO_PER_ROLLOUT_MEAN_LOSS_MODE}
+)
 
 
 def normalize_advantages_by_rollout(
@@ -132,6 +137,33 @@ def compute_policy_loss_cispo_per_rollout_mean(
     return pg_loss, metrics
 
 
+@register_policy_loss(FIPO_PER_ROLLOUT_MEAN_LOSS_MODE)
+def compute_policy_loss_fipo_per_rollout_mean(
+    old_log_prob: torch.Tensor,
+    log_prob: torch.Tensor,
+    advantages: torch.Tensor,
+    response_mask: torch.Tensor,
+    loss_agg_mode: str = "token-mean",
+    config: Any | None = None,
+    rollout_is_weights: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, dict[str, Any]]:
+    """Apply row-local FIPO to advantages normalized across the entire rollout."""
+    assert config is not None, "fipo_per_rollout_mean loss requires the actor config"
+    clip_ratio = config.clip_ratio
+    return compute_fipo_loss_terms(
+        old_log_prob,
+        log_prob,
+        advantages,
+        response_mask,
+        clip_ratio_low=config.clip_ratio_low if config.clip_ratio_low is not None else clip_ratio,
+        clip_ratio_high=config.clip_ratio_high if config.clip_ratio_high is not None else clip_ratio,
+        clip_ratio_c=config.get("clip_ratio_c", 3.0),
+        fipo_config=FIPOConfig.from_actor_config(config),
+        rollout_is_weights=rollout_is_weights,
+        dp_size=config.global_batch_info.get("dp_size", 1) if config.global_batch_info else 1,
+    )
+
+
 def register_in_worker() -> None:
     """Import hook used by Ray actor processes."""
     from agentlightning.verl.vllm_compat import apply_vllm_compat_patches
@@ -141,3 +173,4 @@ def register_in_worker() -> None:
 
     assert PER_ROLLOUT_MEAN_LOSS_MODE in POLICY_LOSS_REGISTRY
     assert CISPO_PER_ROLLOUT_MEAN_LOSS_MODE in POLICY_LOSS_REGISTRY
+    assert FIPO_PER_ROLLOUT_MEAN_LOSS_MODE in POLICY_LOSS_REGISTRY

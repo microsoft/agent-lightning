@@ -10,7 +10,10 @@ pytest.importorskip("verl")
 import torch
 
 from agentlightning.verl.per_rollout_loss import (
+    CISPO_PER_ROLLOUT_MEAN_LOSS_MODE,
+    FIPO_PER_ROLLOUT_MEAN_LOSS_MODE,
     PER_ROLLOUT_MEAN_LOSS_MODE,
+    ROLLOUT_NORMALIZED_LOSS_MODES,
     compute_policy_loss_per_rollout_mean,
     normalize_advantages_by_rollout,
 )
@@ -31,6 +34,12 @@ def test_loss_is_registered() -> None:
     from verl.trainer.ppo.core_algos import POLICY_LOSS_REGISTRY
 
     assert PER_ROLLOUT_MEAN_LOSS_MODE in POLICY_LOSS_REGISTRY
+    assert FIPO_PER_ROLLOUT_MEAN_LOSS_MODE in POLICY_LOSS_REGISTRY
+    assert {
+        PER_ROLLOUT_MEAN_LOSS_MODE,
+        CISPO_PER_ROLLOUT_MEAN_LOSS_MODE,
+        FIPO_PER_ROLLOUT_MEAN_LOSS_MODE,
+    } == ROLLOUT_NORMALIZED_LOSS_MODES
 
 
 def test_normalize_advantages_by_rollout() -> None:
