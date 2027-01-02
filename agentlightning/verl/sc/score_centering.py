@@ -96,7 +96,9 @@ def global_token_mean(
 ) -> torch.Tensor:
     if global_token_count <= 0:
         raise ValueError("An optimizer minibatch must contain generated tokens")
-    return losses.masked_fill(~active.bool(), 0.0).sum() * dp_size / global_token_count
+    # Accumulate before rank scaling in at least fp32, including for half-precision entropy.
+    total = losses.masked_fill(~active.bool(), 0.0).sum(dtype=torch.promote_types(losses.dtype, torch.float32))
+    return total * dp_size / global_token_count
 
 
 def pad_active_support(rows, active, device):
